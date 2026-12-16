@@ -1041,6 +1041,80 @@
               </div>
             </div>
 
+            <div class="panel settings-panel" style="grid-column: 1 / -1;">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Custom fields</h2>
+                  <p class="panel-subtitle">Tambahkan field isian sendiri per modul (teks/angka/tanggal/dropdown/checkbox). Field akan muncul di form tambah/edit.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="cf-admin-grid">
+                  <div class="cf-admin-card">
+                    <h3 class="cf-admin-title">Tasks</h3>
+                    <div class="category-add-row cf-add-row">
+                      <input type="text" id="cfLabel_tasks" class="input" placeholder="Field label">
+                      <select id="cfType_tasks" class="input input-select">
+                        <option value="text">Text</option><option value="textarea">Long text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Dropdown</option><option value="checkbox">Checkbox</option>
+                      </select>
+                      <input type="text" id="cfOptions_tasks" class="input" placeholder="Options (for dropdown, comma separated)">
+                      <button class="btn-secondary" id="btnAddCf_tasks">Add</button>
+                    </div>
+                    <div class="category-list" id="cfDefs_tasks"></div>
+                  </div>
+                  <div class="cf-admin-card">
+                    <h3 class="cf-admin-title">Projects</h3>
+                    <div class="category-add-row cf-add-row">
+                      <input type="text" id="cfLabel_projects" class="input" placeholder="Field label">
+                      <select id="cfType_projects" class="input input-select">
+                        <option value="text">Text</option><option value="textarea">Long text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Dropdown</option><option value="checkbox">Checkbox</option>
+                      </select>
+                      <input type="text" id="cfOptions_projects" class="input" placeholder="Options (for dropdown, comma separated)">
+                      <button class="btn-secondary" id="btnAddCf_projects">Add</button>
+                    </div>
+                    <div class="category-list" id="cfDefs_projects"></div>
+                  </div>
+                  <div class="cf-admin-card">
+                    <h3 class="cf-admin-title">Follow-ups</h3>
+                    <div class="category-add-row cf-add-row">
+                      <input type="text" id="cfLabel_followups" class="input" placeholder="Field label">
+                      <select id="cfType_followups" class="input input-select">
+                        <option value="text">Text</option><option value="textarea">Long text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Dropdown</option><option value="checkbox">Checkbox</option>
+                      </select>
+                      <input type="text" id="cfOptions_followups" class="input" placeholder="Options (for dropdown, comma separated)">
+                      <button class="btn-secondary" id="btnAddCf_followups">Add</button>
+                    </div>
+                    <div class="category-list" id="cfDefs_followups"></div>
+                  </div>
+                  <div class="cf-admin-card">
+                    <h3 class="cf-admin-title">Documents</h3>
+                    <div class="category-add-row cf-add-row">
+                      <input type="text" id="cfLabel_documents" class="input" placeholder="Field label">
+                      <select id="cfType_documents" class="input input-select">
+                        <option value="text">Text</option><option value="textarea">Long text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Dropdown</option><option value="checkbox">Checkbox</option>
+                      </select>
+                      <input type="text" id="cfOptions_documents" class="input" placeholder="Options (for dropdown, comma separated)">
+                      <button class="btn-secondary" id="btnAddCf_documents">Add</button>
+                    </div>
+                    <div class="category-list" id="cfDefs_documents"></div>
+                  </div>
+                  <div class="cf-admin-card">
+                    <h3 class="cf-admin-title">Students</h3>
+                    <div class="category-add-row cf-add-row">
+                      <input type="text" id="cfLabel_students" class="input" placeholder="Field label">
+                      <select id="cfType_students" class="input input-select">
+                        <option value="text">Text</option><option value="textarea">Long text</option><option value="number">Number</option><option value="date">Date</option><option value="select">Dropdown</option><option value="checkbox">Checkbox</option>
+                      </select>
+                      <input type="text" id="cfOptions_students" class="input" placeholder="Options (for dropdown, comma separated)">
+                      <button class="btn-secondary" id="btnAddCf_students">Add</button>
+                    </div>
+                    <div class="category-list" id="cfDefs_students"></div>
+                  </div>
+                </div>
+                <p class="form-hint mt-8">Untuk tipe Dropdown, isi opsi dipisah koma (contoh: Low, Medium, High). Field yang sudah diisi di data lama tetap tersimpan walau field dihapus dari pengaturan.</p>
+              </div>
+            </div>
+
             <div class="panel settings-panel">
               <div class="panel-header">
                 <div>
@@ -1265,6 +1339,7 @@
           <label class="form-label" for="taskNotes">Notes</label>
           <textarea id="taskNotes" class="input input-textarea" rows="3" placeholder="Additional notes..."></textarea>
         </div>
+        <div id="taskCustomFields" class="custom-fields-container"></div>
 
         <div class="subtasks-section">
           <div class="subtasks-header">
@@ -1364,6 +1439,7 @@
           <label class="form-label" for="followupNotes">Notes</label>
           <textarea id="followupNotes" class="input input-textarea" rows="3" placeholder="Context, what was discussed, next steps..."></textarea>
         </div>
+        <div id="followupCustomFields" class="custom-fields-container"></div>
 
         <div class="subtasks-section" id="followupHistorySection">
           <div class="subtasks-header">
@@ -1465,6 +1541,7 @@
             <input type="date" id="projectDueDate" class="input">
           </div>
         </div>
+        <div id="projectCustomFields" class="custom-fields-container"></div>
       </div>
       <div class="modal-footer modal-footer-split">
         <div class="modal-footer-left">
@@ -1563,6 +1640,7 @@
           <label class="form-label" for="documentNotes">Notes</label>
           <textarea id="documentNotes" class="input input-textarea" rows="3" placeholder="Notes..."></textarea>
         </div>
+        <div id="documentCustomFields" class="custom-fields-container"></div>
 
         <div class="subtasks-section">
           <div class="subtasks-header">
@@ -1646,6 +1724,7 @@
           <label class="form-label" for="studentNotes">Notes</label>
           <textarea id="studentNotes" class="input input-textarea" rows="3" placeholder="General notes (no sensitive personal data)"></textarea>
         </div>
+        <div id="studentCustomFields" class="custom-fields-container"></div>
       </div>
       <div class="modal-footer modal-footer-split">
         <div class="modal-footer-left">

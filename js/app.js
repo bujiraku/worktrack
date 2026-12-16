@@ -47,6 +47,14 @@ const DEFAULT_CATEGORIES = [
   { id: uid(), name: 'Personal', color: '#64748b' }
 ];
 
+const DEFAULT_CUSTOM_FIELDS = {
+  tasks: [],
+  projects: [],
+  followups: [],
+  documents: [],
+  students: [],
+};
+
 const DEFAULT_SETTINGS = {
   profileName: '',
   theme: 'light',
@@ -66,6 +74,7 @@ const DEFAULT_SETTINGS = {
   notifEvents: true,
   lastBackupAt: '',
   notifiedReminderKeys: {}, // { reminderKey: isoString }
+  customFieldDefs: JSON.parse(JSON.stringify(DEFAULT_CUSTOM_FIELDS)),
 };
 
 const state = {
@@ -183,6 +192,23 @@ async function loadAll() {
   for (const row of settingsRows) s[row.key] = row.value;
   // Merge notifiedReminderKeys safely
   if (!s.notifiedReminderKeys || typeof s.notifiedReminderKeys !== 'object') s.notifiedReminderKeys = {};
+  // Normalize custom field definitions (backward compatible)
+  const cf = (s.customFieldDefs && typeof s.customFieldDefs === 'object') ? s.customFieldDefs : {};
+  const normalizedCf = {};
+  for (const key of Object.keys(DEFAULT_CUSTOM_FIELDS)) {
+    const list = Array.isArray(cf[key]) ? cf[key] : [];
+    normalizedCf[key] = list
+      .filter((d) => d && typeof d === 'object' && String(d.label || '').trim())
+      .map((d) => ({
+        id: String(d.id || uid()),
+        label: String(d.label || '').trim(),
+        type: ['text','textarea','number','date','select','checkbox'].includes(d.type) ? d.type : 'text',
+        options: typeof d.options === 'string' ? d.options : '',
+        required: !!d.required,
+        placeholder: typeof d.placeholder === 'string' ? d.placeholder : '',
+      }));
+  }
+  s.customFieldDefs = normalizedCf;
   state.settings = s;
 }
 
@@ -342,6 +368,10 @@ function bindEvents() {
   document.getElementById('settingNotifEvents').addEventListener('change', (e) => saveSetting('notifEvents', e.target.checked));
   document.getElementById('btnAddCategory').addEventListener('click', addCategory);
   document.getElementById('btnAddStage').addEventListener('click', addStage);
+  for (const entity of Object.keys(CUSTOM_FIELD_ENTITIES)) {
+    const btn = document.getElementById(`btnAddCf_${entity}`);
+    if (btn) btn.addEventListener('click', () => addCustomFieldDef(entity));
+  }
   // Editable option lists
   document.getElementById('btnAddDocumentType')?.addEventListener('click', () => addOptionItem('documentTypes', 'newDocumentTypeName'));
   document.getElementById('newDocumentTypeName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOptionItem('documentTypes', 'newDocumentTypeName'); } });
@@ -1493,6 +1523,7 @@ function resetTaskModal() {
   document.getElementById('btnDeleteTask').style.display = 'none';
   document.getElementById('taskModalTitle').textContent = 'New task';
   state._editingTaskSubtasks = [];
+  const cf = document.getElementById('taskCustomFields'); if (cf) { cf.innerHTML = ''; cf.style.display = 'none'; }
 }
 
 function openTaskModal(taskId = null) {
@@ -1528,6 +1559,7 @@ function openTaskModal(taskId = null) {
     document.getElementById('taskStatus').value = 'To Do';
   }
   renderSubtaskModalList();
+  renderCustomFieldsForm('tasks', taskId ? (getTask(taskId)?.customFields || {}) : {});
   openModal('taskModal');
 }
 
@@ -1637,6 +1669,7 @@ async function saveTask() {
   const id = document.getElementById('taskId').value.trim();
   const title = document.getElementById('taskTitle').value.trim();
   if (!title) { showToast('Task title is required.', 'error'); document.getElementById('taskTitle').focus(); return; }
+  if (!validateCustomFields('tasks')) return;
   const existing = id ? getTask(id) : null;
   const now = nowISO();
   const status = document.getElementById('taskStatus').value;
@@ -1661,6 +1694,7 @@ async function saveTask() {
     reminderDate: fromLocalInputValue(document.getElementById('taskReminder').value),
     tags: document.getElementById('taskTags').value.trim(),
     archivedAt: existing ? existing.archivedAt || '' : '',
+    customFields: normalizeCustomValues('tasks', collectCustomFieldsForm('tasks')),
   };
   if (status !== 'Done') task.completedAt = '';
 
@@ -1879,6 +1913,7 @@ function openFollowupModal(id = null) {
     document.getElementById('btnDeleteFollowup').style.display = '';
     renderCommHistory(f.id);
   }
+  renderCustomFieldsForm('followups', (id ? (state.followups.find((x)=>x.id===id)?.customFields||{}) : {}));
   openModal('followupModal');
 }
 
@@ -1900,6 +1935,7 @@ async function saveFollowup() {
   const id = document.getElementById('followupId').value.trim();
   const title = document.getElementById('followupTitle').value.trim();
   if (!title) { showToast('Follow-up title is required.', 'error'); document.getElementById('followupTitle').focus(); return; }
+  if (!validateCustomFields('followups')) return;
   const existing = id ? state.followups.find((f) => f.id === id) : null;
   const now = nowISO();
   const f = {
@@ -1915,6 +1951,7 @@ async function saveFollowup() {
     notes: document.getElementById('followupNotes').value.trim(),
     createdAt: existing ? existing.createdAt : now,
     updatedAt: now,
+    customFields: normalizeCustomValues('followups', collectCustomFieldsForm('followups')),
   };
   await dbPut('followups', f);
   await logActivity('followup', f.id, existing ? 'updated' : 'created', existing ? `Updated follow-up "${f.title}"` : `Created follow-up "${f.title}"`);
@@ -2089,6 +2126,7 @@ function openProjectModal(id = null) {
     document.getElementById('projectDueDate').value = p.dueDate || '';
     document.getElementById('btnDeleteProject').style.display = '';
   }
+  renderCustomFieldsForm('projects', (id ? (state.projects.find((x)=>x.id===id)?.customFields||{}) : {}));
   openModal('projectModal');
 }
 
@@ -2096,6 +2134,7 @@ async function saveProject() {
   const id = document.getElementById('projectId').value.trim();
   const name = document.getElementById('projectName').value.trim();
   if (!name) { showToast('Project name is required.', 'error'); document.getElementById('projectName').focus(); return; }
+  if (!validateCustomFields('projects')) return;
   const existing = id ? state.projects.find((p) => p.id === id) : null;
   const now = nowISO();
   const p = {
@@ -2109,6 +2148,7 @@ async function saveProject() {
     createdAt: existing ? existing.createdAt : now,
     updatedAt: now,
     completedAt: document.getElementById('projectStatus').value === 'Completed' ? (existing && existing.completedAt ? existing.completedAt : now) : '',
+    customFields: normalizeCustomValues('projects', collectCustomFieldsForm('projects')),
   };
   await dbPut('projects', p);
   await logActivity('project', p.id, existing ? 'updated' : 'created', existing ? `Updated project "${p.name}"` : `Created project "${p.name}"`);
@@ -2176,6 +2216,7 @@ function openProjectDetail(id) {
         <div><span class="detail-field-label">Due date</span><div class="detail-field-value">${p.dueDate ? escapeHTML(fmtDate(p.dueDate)) : '—'}</div></div>
       </div>
       ${p.description ? `<div style="margin-top:14px;"><span class="detail-field-label">Description</span><div class="detail-field-value" style="font-weight:400;white-space:pre-wrap;">${escapeHTML(p.description)}</div></div>` : ''}
+      ${renderCustomFieldsDetail('projects', p)}
     </div>
     <div class="detail-section">
       <div class="detail-section-title">Progress</div>
@@ -2304,6 +2345,7 @@ function openDocumentModal(id = null) {
     state._editingDocChecks = state.docChecklists.filter((c) => c.documentId === d.id).sort((a,b)=>(a.order??0)-(b.order??0)).map((c) => ({...c}));
   }
   renderDocChecklist();
+  renderCustomFieldsForm('documents', (id ? (state.documents.find((x)=>x.id===id)?.customFields||{}) : {}));
   openModal('documentModal');
 }
 
@@ -2355,6 +2397,7 @@ async function saveDocument() {
   const id = document.getElementById('documentId').value.trim();
   const name = document.getElementById('documentName').value.trim();
   if (!name) { showToast('Document name is required.', 'error'); document.getElementById('documentName').focus(); return; }
+  if (!validateCustomFields('documents')) return;
   const existing = id ? state.documents.find((d) => d.id === id) : null;
   const now = nowISO();
   const d = {
@@ -2372,6 +2415,7 @@ async function saveDocument() {
     notes: document.getElementById('documentNotes').value.trim(),
     createdAt: existing ? existing.createdAt : now,
     updatedAt: now,
+    customFields: normalizeCustomValues('documents', collectCustomFieldsForm('documents')),
   };
   await dbPut('documents', d);
   // checklist
@@ -2493,6 +2537,7 @@ function openStudentModal(id = null) {
     document.getElementById('studentNotes').value = s.notes || '';
     document.getElementById('btnDeleteStudent').style.display = '';
   }
+  renderCustomFieldsForm('students', (id ? (state.students.find((x)=>x.id===id)?.customFields||{}) : {}));
   openModal('studentModal');
 }
 
@@ -2500,6 +2545,7 @@ async function saveStudent() {
   const id = document.getElementById('studentId').value.trim();
   const name = document.getElementById('studentName').value.trim();
   if (!name) { showToast('Student name is required.', 'error'); document.getElementById('studentName').focus(); return; }
+  if (!validateCustomFields('students')) return;
   const existing = id ? state.students.find((s) => s.id === id) : null;
   const now = nowISO();
   const s = {
@@ -2514,6 +2560,7 @@ async function saveStudent() {
     notes: document.getElementById('studentNotes').value.trim(),
     createdAt: existing ? existing.createdAt : now,
     updatedAt: now,
+    customFields: normalizeCustomValues('students', collectCustomFieldsForm('students')),
   };
   await dbPut('students', s);
   await logActivity('student', s.id, existing ? 'updated' : 'created', existing ? `Updated student "${s.name}"` : `Added student "${s.name}"`);
@@ -2575,6 +2622,7 @@ function openStudentDetail(id) {
         <div style="grid-column:1/-1;"><span class="detail-field-label">Current stage</span><div class="detail-field-value">${s.currentStage ? `<span class="pill pill-blue">${escapeHTML(s.currentStage)}</span>` : '—'}</div></div>
       </div>
       ${s.notes ? `<div style="margin-top:14px;"><span class="detail-field-label">Notes</span><div class="detail-field-value" style="font-weight:400;white-space:pre-wrap;">${escapeHTML(s.notes)}</div></div>` : ''}
+      ${renderCustomFieldsDetail('students', s)}
     </div>
     <div class="detail-section">
       <div class="detail-section-title">Related tasks (${tasks.length})</div>
@@ -3425,6 +3473,207 @@ function getHolidayItemsForYear(year) {
     }
   }
   return items;
+}
+
+/* ------------------------------------------------------------------ */
+/* Custom fields (user-defined, per module)                           */
+/* ------------------------------------------------------------------ */
+const CUSTOM_FIELD_ENTITIES = {
+  tasks:     { label: 'Tasks',     containerId: 'taskCustomFields',     defsListId: 'cfDefs_tasks' },
+  projects:  { label: 'Projects',  containerId: 'projectCustomFields',  defsListId: 'cfDefs_projects' },
+  followups: { label: 'Follow-ups',containerId: 'followupCustomFields', defsListId: 'cfDefs_followups' },
+  documents: { label: 'Documents', containerId: 'documentCustomFields', defsListId: 'cfDefs_documents' },
+  students:  { label: 'Students',  containerId: 'studentCustomFields',  defsListId: 'cfDefs_students' },
+};
+const CUSTOM_FIELD_TYPES = [
+  { value: 'text', label: 'Text' },
+  { value: 'textarea', label: 'Long text' },
+  { value: 'number', label: 'Number' },
+  { value: 'date', label: 'Date' },
+  { value: 'select', label: 'Dropdown' },
+  { value: 'checkbox', label: 'Checkbox' },
+];
+
+function getCustomFieldDefs(entity) {
+  const defs = state.settings.customFieldDefs;
+  const list = defs && typeof defs === 'object' ? defs[entity] : null;
+  return Array.isArray(list) ? list : [];
+}
+
+function normalizeCustomValues(entity, customFields) {
+  const defs = getCustomFieldDefs(entity);
+  const src = (customFields && typeof customFields === 'object') ? customFields : {};
+  const out = {};
+  for (const def of defs) {
+    const v = src[def.id];
+    if (def.type === 'checkbox') out[def.id] = !!v;
+    else out[def.id] = (v === undefined || v === null) ? '' : String(v);
+  }
+  return out;
+}
+
+function renderCustomFieldsForm(entity, values = {}) {
+  const meta = CUSTOM_FIELD_ENTITIES[entity];
+  const container = meta ? document.getElementById(meta.containerId) : null;
+  if (!container) return;
+  const defs = getCustomFieldDefs(entity);
+  if (!defs.length) { container.innerHTML = ''; container.style.display = 'none'; return; }
+  container.style.display = '';
+  const val = (values && typeof values === 'object') ? values : {};
+  container.innerHTML = `
+    <div class="custom-fields-block">
+      <div class="custom-fields-head">
+        <span class="form-label" style="margin:0;">Custom fields</span>
+        <span class="form-hint" style="margin:0;">Manage in Settings</span>
+      </div>
+      <div class="form-row custom-fields-grid">
+        ${defs.map((def) => customFieldInputHTML(entity, def, val[def.id])).join('')}
+      </div>
+    </div>`;
+}
+
+function customFieldInputHTML(entity, def, value) {
+  const id = `cf_${entity}_${def.id}`;
+  const req = def.required ? ' <span class="req">*</span>' : '';
+  const label = `<label class="form-label" for="${escapeAttr(id)}">${escapeHTML(def.label || 'Field')}${req}</label>`;
+  if (def.type === 'textarea') {
+    return `<div class="form-group form-group-full">${label}<textarea id="${escapeAttr(id)}" data-cf-id="${escapeAttr(def.id)}" class="input input-textarea" rows="2" placeholder="${escapeAttr(def.placeholder||'')}">${escapeHTML(value || '')}</textarea></div>`;
+  }
+  if (def.type === 'select') {
+    const opts = String(def.options || '').split(',').map(s=>s.trim()).filter(Boolean);
+    const cur = value || '';
+    const options = `<option value="">—</option>` + opts.map(o => `<option value="${escapeAttr(o)}" ${o===cur?'selected':''}>${escapeHTML(o)}</option>`).join('');
+    return `<div class="form-group">${label}<select id="${escapeAttr(id)}" data-cf-id="${escapeAttr(def.id)}" class="input input-select">${options}</select></div>`;
+  }
+  if (def.type === 'checkbox') {
+    const checked = value ? 'checked' : '';
+    return `<div class="form-group"><span class="form-label">${escapeHTML(def.label || 'Field')}${req}</span><label class="checkbox-row"><input type="checkbox" id="${escapeAttr(id)}" data-cf-id="${escapeAttr(def.id)}" ${checked}> <span>${escapeHTML(def.placeholder || 'Yes')}</span></label></div>`;
+  }
+  const type = def.type === 'number' ? 'number' : (def.type === 'date' ? 'date' : 'text');
+  const valAttr = (def.type === 'date' ? (value || '') : (value ?? ''));
+  return `<div class="form-group">${label}<input type="${type}" id="${escapeAttr(id)}" data-cf-id="${escapeAttr(def.id)}" class="input" value="${escapeAttr(String(valAttr))}" placeholder="${escapeAttr(def.placeholder||'')}"></div>`;
+}
+
+function collectCustomFieldsForm(entity) {
+  const meta = CUSTOM_FIELD_ENTITIES[entity];
+  const container = meta ? document.getElementById(meta.containerId) : null;
+  const defs = getCustomFieldDefs(entity);
+  const out = {};
+  if (!container || !defs.length) return out;
+  for (const def of defs) {
+    const el = container.querySelector(`[data-cf-id="${CSS.escape(def.id)}"]`);
+    if (!el) { out[def.id] = def.type === 'checkbox' ? false : ''; continue; }
+    if (def.type === 'checkbox') out[def.id] = !!el.checked;
+    else out[def.id] = el.value;
+  }
+  return out;
+}
+
+function validateCustomFields(entity) {
+  const meta = CUSTOM_FIELD_ENTITIES[entity];
+  const container = meta ? document.getElementById(meta.containerId) : null;
+  const defs = getCustomFieldDefs(entity);
+  if (!container) return true;
+  for (const def of defs) {
+    if (!def.required) continue;
+    const el = container.querySelector(`[data-cf-id="${CSS.escape(def.id)}"]`);
+    if (!el) continue;
+    const empty = def.type === 'checkbox' ? !el.checked : !String(el.value || '').trim();
+    if (empty) { showToast(`"${def.label}" is required.`, 'error'); el.focus?.(); return false; }
+  }
+  return true;
+}
+
+function renderCustomFieldsDetail(entity, record) {
+  const defs = getCustomFieldDefs(entity);
+  const vals = (record && record.customFields && typeof record.customFields === 'object') ? record.customFields : {};
+  const rows = defs.map((def) => {
+    let v = vals[def.id];
+    if (def.type === 'checkbox') v = v ? 'Yes' : 'No';
+    else if (def.type === 'date') v = v ? fmtDate(v) : '';
+    else v = (v === undefined || v === null) ? '' : String(v);
+    if (!v || !String(v).trim()) return '';
+    return `<div><span class="detail-field-label">${escapeHTML(def.label || 'Field')}</span><div class="detail-field-value" style="font-weight:400;white-space:pre-wrap;">${escapeHTML(String(v))}</div></div>`;
+  }).filter(Boolean);
+  if (!rows.length) return '';
+  return `<div class="detail-divider"></div><div class="custom-fields-detail-title">Custom fields</div><div class="detail-grid">${rows.join('')}</div>`;
+}
+
+function renderCustomFieldDefsUI(entity) {
+  const meta = CUSTOM_FIELD_ENTITIES[entity];
+  const el = meta ? document.getElementById(meta.defsListId) : null;
+  if (!el) return;
+  const defs = getCustomFieldDefs(entity);
+  if (!defs.length) { el.innerHTML = '<p class="form-hint">No custom fields yet.</p>'; return; }
+  el.innerHTML = defs.map((def, i) => `
+    <div class="category-item">
+      <span class="category-name">${escapeHTML(def.label || 'Field')} <span class="cf-type-badge">${escapeHTML(def.type)}</span>${def.required ? ' <span class="cf-req-badge">required</span>' : ''}</span>
+      <div class="cat-actions">
+        <button class="row-action-btn" data-cf-edit="${entity}" data-cf-index="${i}" title="Edit">✎</button>
+        <button class="row-action-btn danger" data-cf-del="${entity}" data-cf-index="${i}" title="Delete">×</button>
+      </div>
+    </div>`).join('');
+  el.querySelectorAll('[data-cf-edit]').forEach((b) => b.addEventListener('click', () => editCustomFieldDef(entity, Number(b.getAttribute('data-cf-index')))));
+  el.querySelectorAll('[data-cf-del]').forEach((b) => b.addEventListener('click', () => deleteCustomFieldDef(entity, Number(b.getAttribute('data-cf-index')))));
+}
+
+function renderAllCustomFieldDefs() {
+  for (const entity of Object.keys(CUSTOM_FIELD_ENTITIES)) renderCustomFieldDefsUI(entity);
+}
+
+async function addCustomFieldDef(entity) {
+  const labelEl = document.getElementById(`cfLabel_${entity}`);
+  const typeEl = document.getElementById(`cfType_${entity}`);
+  const optEl = document.getElementById(`cfOptions_${entity}`);
+  if (!labelEl) return;
+  const label = labelEl.value.trim();
+  const type = (typeEl?.value || 'text').trim();
+  const options = (optEl?.value || '').trim();
+  if (!label) { showToast('Field label is required.', 'error'); labelEl.focus(); return; }
+  if (type === 'select' && !options) { showToast('Dropdown options are required (comma separated).', 'error'); optEl?.focus(); return; }
+  const defs = [...getCustomFieldDefs(entity)];
+  defs.push({ id: uid(), label, type, options: type === 'select' ? options : '', required: false, placeholder: '' });
+  const all = { ...(state.settings.customFieldDefs || {}), [entity]: defs };
+  await saveSetting('customFieldDefs', all);
+  labelEl.value = ''; if (optEl) optEl.value = '';
+  renderCustomFieldDefsUI(entity);
+  showToast('Custom field added.', 'success');
+}
+
+async function editCustomFieldDef(entity, index) {
+  const defs = [...getCustomFieldDefs(entity)];
+  const def = defs[index];
+  if (!def) return;
+  const label = prompt('Field label:', def.label);
+  if (label === null) return;
+  const trimmed = label.trim();
+  if (!trimmed) return;
+  let options = def.options || '';
+  if (def.type === 'select') {
+    const o = prompt('Dropdown options (comma separated):', options);
+    if (o === null) return;
+    options = o.trim();
+    if (!options) { showToast('Dropdown options are required.', 'error'); return; }
+  }
+  const required = confirm(`Make "${trimmed}" required? (OK = required, Cancel = optional)`);
+  defs[index] = { ...def, label: trimmed, options, required };
+  const all = { ...(state.settings.customFieldDefs || {}), [entity]: defs };
+  await saveSetting('customFieldDefs', all);
+  renderCustomFieldDefsUI(entity);
+  renderAll();
+}
+
+async function deleteCustomFieldDef(entity, index) {
+  const defs = [...getCustomFieldDefs(entity)];
+  const def = defs[index];
+  if (!def) return;
+  const ok = await confirmDialog({ title: 'Delete custom field', message: `Delete field "${def.label}"? Existing values will remain stored but will no longer be shown.`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  defs.splice(index, 1);
+  const all = { ...(state.settings.customFieldDefs || {}), [entity]: defs };
+  await saveSetting('customFieldDefs', all);
+  renderCustomFieldDefsUI(entity);
+  renderAll();
 }
 
 /* ------------------------------------------------------------------ */
