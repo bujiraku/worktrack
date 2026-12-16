@@ -314,6 +314,28 @@ body.dark .topbar { background: rgba(15, 19, 26, 0.86); }
   font-weight: 500;
   color: var(--text-muted);
 }
+.dashboard-clock {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 10px 14px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.dashboard-clock-date { font-size: 0.8rem; font-weight: 600; color: var(--text); }
+.dashboard-clock-times { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.clock-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 3px 8px;
+  background: var(--bg-muted);
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  font-size: 0.74rem; font-weight: 600; color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.clock-label { font-size: 0.66rem; font-weight: 700; color: var(--text-muted); letter-spacing: 0.03em; }
 /* Stats */
 .stats-grid {
   display: grid;
@@ -495,6 +517,8 @@ body.dark .pill-slate { background: #1a202b; color: #94a3b8; border-color: #2a31
   background-position: right 12px center;
   cursor: pointer;
 }
+.form-group .input-select,
+.form-row .input-select { width: 100%; min-width: 0; }
 .input-sm { height: 34px; font-size: 0.8rem; }
 .input-textarea { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.5; }
 .input-color { width: 44px; height: 40px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-elevated); cursor: pointer; flex-shrink: 0; }

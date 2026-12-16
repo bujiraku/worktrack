@@ -125,6 +125,9 @@ async function init() {
     // daily rollover check for recurring
     setInterval(generateRecurringIfDue, 5 * 60 * 1000);
     generateRecurringIfDue();
+    // live dashboard clock (WIB/JST)
+    updateDashboardClock();
+    setInterval(updateDashboardClock, 30000);
   } catch (err) {
     console.error('WorkTrack init failed', err);
     showToast('Failed to initialize app. See console for details.', 'error');
@@ -701,7 +704,7 @@ function renderDashboard() {
   const greeting = getGreeting();
   const name = state.settings.profileName ? `, ${escapeHTML(state.settings.profileName)}` : '';
   document.getElementById('dashboardGreeting').innerHTML = `${greeting}${name}. Here's what's on your plate.`;
-  document.getElementById('dashboardDatePill').textContent = formatDateLong(todayISO());
+  updateDashboardClock();
 
   renderDashTaskList('dashTodayList', sortTasksForDashboard(dueToday), 'Nothing due today. You\'re all caught up.');
   renderDashTaskList('dashOverdueList', sortTasksForDashboard(overdue), 'No overdue tasks. Nice work.');
@@ -717,6 +720,20 @@ function getGreeting() {
   if (h < 12) return 'Good morning';
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
+}
+
+function updateDashboardClock() {
+  const dateEl = document.getElementById('dashboardDateText');
+  const wibEl = document.getElementById('clockWIB');
+  const jstEl = document.getElementById('clockJST');
+  if (dateEl) dateEl.textContent = formatDateLong(todayISO());
+  const fmt = (tz) => {
+    try {
+      return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(new Date());
+    } catch { return '--:--'; }
+  };
+  if (wibEl) wibEl.textContent = fmt('Asia/Jakarta');
+  if (jstEl) jstEl.textContent = fmt('Asia/Tokyo');
 }
 
 function sortTasksForDashboard(list) {
