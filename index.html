@@ -1,0 +1,1901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#2563eb">
+  <meta name="description" content="WorkTrack - Personal Work Management System">
+  <title>WorkTrack</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand" id="brandHome" role="button" tabindex="0" title="Go to Dashboard">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="8" height="8" rx="2" fill="currentColor"/><rect x="13" y="3" width="8" height="8" rx="2" fill="currentColor" opacity=".55"/><rect x="3" y="13" width="8" height="8" rx="2" fill="currentColor" opacity=".55"/><rect x="13" y="13" width="8" height="8" rx="2" fill="currentColor" opacity=".85"/></svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">WorkTrack</span>
+            <span class="brand-tag" data-i18n="Personal work hub">Personal work hub</span>
+          </div>
+        </div>
+        <button class="icon-btn sidebar-close" id="sidebarClose" aria-label="Close menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+
+      <nav class="nav" id="mainNav" aria-label="Main navigation">
+        <button class="nav-item active" data-page="dashboard">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span>
+          <span class="nav-label" data-i18n="Dashboard">Dashboard</span>
+        </button>
+        <button class="nav-item" data-page="inbox">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7"/><path d="m22 13-3 6H5l-3-6"/><path d="M6 10h12"/></svg></span>
+          <span class="nav-label" data-i18n="Inbox">Inbox</span>
+          <span class="nav-badge" id="badgeInbox"></span>
+        </button>
+        <button class="nav-item" data-page="tasks">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l2 2 4-5"/><path d="M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg></span>
+          <span class="nav-label" data-i18n="My Tasks">My Tasks</span>
+          <span class="nav-badge" id="badgeTasks"></span>
+        </button>
+        <button class="nav-item" data-page="followups">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 1 1-2.34-5.66"/><path d="M21 3v5h-5"/><path d="M12 7v5l3 2"/></svg></span>
+          <span class="nav-label" data-i18n="Follow-ups">Follow-ups</span>
+          <span class="nav-badge" id="badgeFollowups"></span>
+        </button>
+        <button class="nav-item" data-page="projects">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></span>
+          <span class="nav-label" data-i18n="Projects">Projects</span>
+        </button>
+        <button class="nav-item" data-page="documents">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"/><path d="M14 2v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+          <span class="nav-label" data-i18n="Documents">Documents</span>
+        </button>
+        <button class="nav-item" data-page="students">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-1a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+          <span class="nav-label" data-i18n="Students">Students</span>
+        </button>
+        <button class="nav-item" data-page="calendar">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg></span>
+          <span class="nav-label" data-i18n="Calendar">Calendar</span>
+        </button>
+        <button class="nav-item" data-page="recurring">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg></span>
+          <span class="nav-label" data-i18n="Recurring Tasks">Recurring Tasks</span>
+        </button>
+        <button class="nav-item" data-page="activity">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h3l2 7 4-14 2 7h5"/></svg></span>
+          <span class="nav-label" data-i18n="Activity Log">Activity Log</span>
+        </button>
+        <button class="nav-item" data-page="archive">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M4 8v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg></span>
+          <span class="nav-label" data-i18n="Archive">Archive</span>
+        </button>
+        <div class="nav-divider"></div>
+        <button class="nav-item" data-page="settings">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1 1 0 0 0-.2-1.8 1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 .2-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1 1 0 0 0 1.8-.2 1 1 0 0 0 .2-.6V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 1.8.2 1 1 0 0 0 1.8-.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1 1 0 0 0 .2 1.8 1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.6.2Z"/></svg></span>
+          <span class="nav-label" data-i18n="Settings">Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="review-btn" id="btnMorningReview">
+          <span class="review-btn-icon">☀️</span>
+          <span>
+            <span class="review-btn-title" data-i18n="Morning review">Morning review</span>
+            <span class="review-btn-sub" data-i18n="Plan your day">Plan your day</span>
+          </span>
+        </button>
+        <button class="review-btn" id="btnEodReview">
+          <span class="review-btn-icon">🌙</span>
+          <span>
+            <span class="review-btn-title" data-i18n="End of day">End of day</span>
+            <span class="review-btn-sub" data-i18n="End of day sub">Wrap up &amp; reflect</span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+    <!-- Main -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <div class="page-heading">
+            <p class="page-breadcrumb" id="pageBreadcrumb" data-i18n="Workspace">Workspace</p>
+            <h1 class="page-title" id="pageTitle">Dashboard</h1>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="global-search">
+            <span class="global-search-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </span>
+            <input type="search" id="globalSearchInput" class="global-search-input" placeholder="Search tasks, projects, people..." data-i18n="Search tasks, projects, people..." data-i18n-placeholder aria-label="Global search">
+            <kbd class="search-kbd" id="searchKbd">/</kbd>
+          </div>
+          <button class="icon-btn notification-btn" id="notificationBtn" aria-label="Notifications" title="Notifications">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a6 6 0 0 0-6 6v3.5l-1.5 2.5h15L18 12.5V9a6 6 0 0 0-6-6Z"/><path d="M9 17a3 3 0 0 0 6 0"/></svg>
+            <span class="notification-dot" id="notificationDot"></span>
+          </button>
+          <button class="btn-primary topbar-add-btn" id="btnQuickAddTop">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            <span data-i18n="Quick add">Quick add</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="mainContent">
+
+        <!-- DASHBOARD -->
+        <section class="page active" id="page-dashboard">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle" id="dashboardGreeting">Here's what's on your plate.</p>
+            </div>
+            <div class="page-header-actions">
+              <span class="date-pill" id="dashboardDatePill"></span>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card" data-goto="tasks" data-filter="active">
+              <div class="stat-icon stat-icon-blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l2 2 4-5"/><circle cx="12" cy="12" r="8"/></svg></div>
+              <div class="stat-body">
+                <p class="stat-label" data-i18n="Active tasks">Active tasks</p>
+                <p class="stat-value" id="statActive">0</p>
+              </div>
+            </div>
+            <div class="stat-card" data-goto="tasks" data-filter="today">
+              <div class="stat-icon stat-icon-amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></div>
+              <div class="stat-body">
+                <p class="stat-label" data-i18n="Due today">Due today</p>
+                <p class="stat-value" id="statToday">0</p>
+              </div>
+            </div>
+            <div class="stat-card" data-goto="tasks" data-filter="overdue">
+              <div class="stat-icon stat-icon-red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="8"/><path d="m15 9-6 6"/></svg></div>
+              <div class="stat-body">
+                <p class="stat-label" data-i18n="Overdue">Overdue</p>
+                <p class="stat-value" id="statOverdue">0</p>
+              </div>
+            </div>
+            <div class="stat-card" data-goto="followups" data-filter="pending">
+              <div class="stat-icon stat-icon-violet"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 1 1-2.34-5.66"/><path d="M21 3v5h-5"/></svg></div>
+              <div class="stat-body">
+                <p class="stat-label" data-i18n="Pending follow-ups">Pending follow-ups</p>
+                <p class="stat-value" id="statFollowups">0</p>
+              </div>
+            </div>
+            <div class="stat-card" data-goto="tasks" data-filter="waiting">
+              <div class="stat-icon stat-icon-slate"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="8"/></svg></div>
+              <div class="stat-body">
+                <p class="stat-label" data-i18n="Waiting for response">Waiting for response</p>
+                <p class="stat-value" id="statWaiting">0</p>
+              </div>
+            </div>
+            <div class="stat-card" data-goto="tasks" data-filter="completed">
+              <div class="stat-icon stat-icon-green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></div>
+              <div class="stat-body">
+                <p class="stat-label" data-i18n="Completed">Completed</p>
+                <p class="stat-value" id="statCompleted">0</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="dashboard-grid">
+            <div class="panel panel-today">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Today's focus">Today's focus</h2>
+                  <p class="panel-subtitle">What needs your attention today</p>
+                </div>
+                <button class="btn-ghost btn-sm" data-goto="tasks" data-filter="today">View all</button>
+              </div>
+              <div class="panel-body" id="dashTodayList">
+                <div class="empty-state small"><p>Nothing due today. You're all caught up.</p></div>
+              </div>
+            </div>
+
+            <div class="panel panel-overdue">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Overdue">Overdue</h2>
+                  <p class="panel-subtitle">Past deadline and still open</p>
+                </div>
+                <span class="pill pill-red" id="dashOverdueCount">0</span>
+              </div>
+              <div class="panel-body" id="dashOverdueList">
+                <div class="empty-state small"><p>No overdue tasks. Nice work.</p></div>
+              </div>
+            </div>
+
+            <div class="panel panel-upcoming">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Upcoming">Upcoming</h2>
+                  <p class="panel-subtitle">Due in the next 7 days</p>
+                </div>
+                <button class="btn-ghost btn-sm" data-goto="calendar">Calendar</button>
+              </div>
+              <div class="panel-body" id="dashUpcomingList">
+                <div class="empty-state small"><p>No upcoming deadlines this week.</p></div>
+              </div>
+            </div>
+
+            <div class="panel panel-waiting">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Waiting for">Waiting for</h2>
+                  <p class="panel-subtitle">Tasks waiting on someone else</p>
+                </div>
+                <button class="btn-ghost btn-sm" data-goto="tasks" data-filter="waiting">View all</button>
+              </div>
+              <div class="panel-body" id="dashWaitingList">
+                <div class="empty-state small"><p>Nothing is waiting on others.</p></div>
+              </div>
+            </div>
+
+            <div class="panel panel-activity">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Recent activity">Recent activity</h2>
+                  <p class="panel-subtitle">Latest updates across your workspace</p>
+                </div>
+                <button class="btn-ghost btn-sm" data-goto="activity">See all</button>
+              </div>
+              <div class="panel-body" id="dashActivityList">
+                <div class="empty-state small"><p>Activity will appear here as you work.</p></div>
+              </div>
+            </div>
+
+            <div class="panel panel-duefollowups">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Follow-ups due">Follow-ups due</h2>
+                  <p class="panel-subtitle">People and companies to follow up with</p>
+                </div>
+                <button class="btn-ghost btn-sm" data-goto="followups">View all</button>
+              </div>
+              <div class="panel-body" id="dashFollowupList">
+                <div class="empty-state small"><p>No follow-ups due. All clear.</p></div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- INBOX -->
+        <section class="page" id="page-inbox">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Quick captures waiting to be organized. Turn them into proper tasks when you're ready.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnInboxQuickAdd">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>Add to inbox</span>
+              </button>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Inbox</h2>
+                <p class="panel-subtitle" id="inboxSubtitle">0 items</p>
+              </div>
+              <div class="panel-header-actions">
+                <button class="btn-ghost btn-sm" id="btnClearInboxDone" title="Archive all completed tasks">Archive completed</button>
+              </div>
+            </div>
+            <div class="panel-body" id="inboxList">
+              <div class="empty-state">
+                <div class="empty-icon">📥</div>
+                <h3>Inbox is empty</h3>
+                <p>Capture ideas and tasks quickly. Use Quick Add from anywhere.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- MY TASKS -->
+        <section class="page" id="page-tasks">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Manage and track all your work in one place.</p>
+            </div>
+            <div class="page-header-actions">
+              <div class="view-toggle" id="taskViewToggle">
+                <button class="view-toggle-btn active" data-view="list" title="List view">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+                </button>
+                <button class="view-toggle-btn" data-view="kanban" title="Kanban view">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>
+                </button>
+              </div>
+              <button class="btn-primary" id="btnNewTask">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New task</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="filters-bar">
+            <div class="filters-left">
+              <div class="search-inline">
+                <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <input type="search" id="taskSearch" class="input" placeholder="Search tasks...">
+              </div>
+              <select id="taskFilterStatus" class="input input-select">
+                <option value="active">Active tasks</option>
+                <option value="all">All statuses</option>
+                <option value="Inbox">Inbox</option>
+                <option value="To Do">To Do</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Waiting">Waiting</option>
+                <option value="Done">Done</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+              <select id="taskFilterPriority" class="input input-select">
+                <option value="all">All priorities</option>
+                <option value="Urgent">Urgent</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+              <select id="taskFilterCategory" class="input input-select">
+                <option value="all">All categories</option>
+              </select>
+              <select id="taskFilterProject" class="input input-select">
+                <option value="all">All projects</option>
+              </select>
+            </div>
+            <div class="filters-right">
+              <select id="taskSort" class="input input-select">
+                <option value="dueDate">Sort: Due date</option>
+                <option value="priority">Sort: Priority</option>
+                <option value="createdAt">Sort: Recently created</option>
+                <option value="title">Sort: Title</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="bulk-bar" id="taskBulkBar">
+            <span class="bulk-count"><span id="taskBulkCount">0</span> selected</span>
+            <div class="bulk-actions">
+              <select id="bulkStatusSelect" class="input input-select input-sm">
+                <option value="">Change status...</option>
+                <option value="To Do">To Do</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Waiting">Waiting</option>
+                <option value="Done">Done</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+              <button class="btn-ghost btn-sm" id="bulkArchiveBtn">Archive</button>
+              <button class="btn-ghost btn-sm danger-text" id="bulkDeleteBtn">Delete</button>
+              <button class="btn-ghost btn-sm" id="bulkClearBtn">Clear</button>
+            </div>
+          </div>
+
+          <div id="taskListView" class="task-list-view">
+            <div class="panel">
+              <div class="task-list-header">
+                <label class="checkbox-wrap"><input type="checkbox" id="taskSelectAll"><span class="checkbox-custom"></span></label>
+                <span class="tl-col tl-col-title">Task</span>
+                <span class="tl-col tl-col-project">Project</span>
+                <span class="tl-col tl-col-priority">Priority</span>
+                <span class="tl-col tl-col-due">Due date</span>
+                <span class="tl-col tl-col-status">Status</span>
+                <span class="tl-col tl-col-actions"></span>
+              </div>
+              <div class="task-list" id="taskList">
+                <div class="empty-state">
+                  <div class="empty-icon">✅</div>
+                  <h3>No tasks yet</h3>
+                  <p>Create a task to start tracking your work.</p>
+                  <button class="btn-primary" id="btnEmptyNewTask">Create a task</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="taskKanbanView" class="kanban-board" style="display:none;">
+            <div class="kanban-column" data-status="Inbox">
+              <div class="kanban-column-header">
+                <span class="kanban-dot" style="--dot:#94a3b8"></span>
+                <h3 class="kanban-title">Inbox</h3>
+                <span class="kanban-count" id="kanbanCountInbox">0</span>
+              </div>
+              <div class="kanban-cards" id="kanbanInbox"></div>
+            </div>
+            <div class="kanban-column" data-status="To Do">
+              <div class="kanban-column-header">
+                <span class="kanban-dot" style="--dot:#3b82f6"></span>
+                <h3 class="kanban-title">To Do</h3>
+                <span class="kanban-count" id="kanbanCountToDo">0</span>
+              </div>
+              <div class="kanban-cards" id="kanbanToDo"></div>
+            </div>
+            <div class="kanban-column" data-status="In Progress">
+              <div class="kanban-column-header">
+                <span class="kanban-dot" style="--dot:#f59e0b"></span>
+                <h3 class="kanban-title">In Progress</h3>
+                <span class="kanban-count" id="kanbanCountInProgress">0</span>
+              </div>
+              <div class="kanban-cards" id="kanbanInProgress"></div>
+            </div>
+            <div class="kanban-column" data-status="Waiting">
+              <div class="kanban-column-header">
+                <span class="kanban-dot" style="--dot:#8b5cf6"></span>
+                <h3 class="kanban-title">Waiting</h3>
+                <span class="kanban-count" id="kanbanCountWaiting">0</span>
+              </div>
+              <div class="kanban-cards" id="kanbanWaiting"></div>
+            </div>
+            <div class="kanban-column" data-status="Done">
+              <div class="kanban-column-header">
+                <span class="kanban-dot" style="--dot:#10b981"></span>
+                <h3 class="kanban-title">Done</h3>
+                <span class="kanban-count" id="kanbanCountDone">0</span>
+              </div>
+              <div class="kanban-cards" id="kanbanDone"></div>
+            </div>
+          </div>
+        </section>
+        <!-- FOLLOW-UPS -->
+        <section class="page" id="page-followups">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Keep track of conversations and make sure nothing slips through the cracks.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnNewFollowup">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New follow-up</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="followup-summary">
+            <div class="mini-stat"><span class="mini-stat-value" id="fuDueToday">0</span><span class="mini-stat-label" data-i18n="Due today">Due today</span></div>
+            <div class="mini-stat"><span class="mini-stat-value danger-text" id="fuOverdue">0</span><span class="mini-stat-label" data-i18n="Overdue">Overdue</span></div>
+            <div class="mini-stat"><span class="mini-stat-value" id="fuUpcoming">0</span><span class="mini-stat-label" data-i18n="Upcoming">Upcoming</span></div>
+            <div class="mini-stat"><span class="mini-stat-value" id="fuWaiting">0</span><span class="mini-stat-label" data-i18n="Waiting response">Waiting response</span></div>
+          </div>
+
+          <div class="filters-bar">
+            <div class="filters-left">
+              <div class="search-inline">
+                <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <input type="search" id="followupSearch" class="input" placeholder="Search company, person, notes...">
+              </div>
+              <select id="followupFilterStatus" class="input input-select">
+                <option value="active">Active</option>
+                <option value="all">All statuses</option>
+                <option value="Waiting Response">Waiting Response</option>
+                <option value="Follow-up Due">Follow-up Due</option>
+                <option value="Response Received">Response Received</option>
+                <option value="Completed">Completed</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+              <select id="followupFilterType" class="input input-select">
+                <option value="all">All types</option>
+                <option value="Email">Email</option>
+                <option value="WhatsApp">WhatsApp</option>
+                <option value="Phone">Phone</option>
+                <option value="Meeting">Meeting</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-body no-padding" id="followupList">
+              <div class="empty-state">
+                <div class="empty-icon">🔁</div>
+                <h3>No follow-ups yet</h3>
+                <p>Track conversations with companies and partners so nothing is forgotten.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PROJECTS -->
+        <section class="page" id="page-projects">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Group related tasks and track progress across bigger initiatives.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnNewProject">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New project</span>
+              </button>
+            </div>
+          </div>
+          <div class="filters-bar">
+            <div class="filters-left">
+              <div class="search-inline">
+                <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <input type="search" id="projectSearch" class="input" placeholder="Search projects...">
+              </div>
+              <select id="projectFilterStatus" class="input input-select">
+                <option value="active">Active</option>
+                <option value="all">All statuses</option>
+                <option value="Planning">Planning</option>
+                <option value="Active">Active</option>
+                <option value="On Hold">On Hold</option>
+                <option value="Completed">Completed</option>
+                <option value="Cancelled">Cancelled</option>
+              </select>
+            </div>
+          </div>
+          <div class="project-grid" id="projectList">
+            <div class="empty-state">
+              <div class="empty-icon">📁</div>
+              <h3>No projects yet</h3>
+              <p>Create a project to organize related tasks and documents.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- DOCUMENTS -->
+        <section class="page" id="page-documents">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Monitor document requests, status, and due dates in one place.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnNewDocument">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New document</span>
+              </button>
+            </div>
+          </div>
+          <div class="filters-bar">
+            <div class="filters-left">
+              <div class="search-inline">
+                <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <input type="search" id="documentSearch" class="input" placeholder="Search documents, company, student...">
+              </div>
+              <select id="documentFilterStatus" class="input input-select">
+                <option value="all">All statuses</option>
+                <option value="Not Requested">Not Requested</option>
+                <option value="Requested">Requested</option>
+                <option value="Waiting">Waiting</option>
+                <option value="Received">Received</option>
+                <option value="Under Review">Under Review</option>
+                <option value="Revision Required">Revision Required</option>
+                <option value="Completed">Completed</option>
+              </select>
+              <select id="documentFilterType" class="input input-select">
+                <option value="all">All types</option>
+                <option value="雇用契約書">雇用契約書</option>
+                <option value="雇用条件書">雇用条件書</option>
+                <option value="推薦状">推薦状</option>
+                <option value="COE">COE</option>
+                <option value="パスポート関連書類">パスポート関連書類</option>
+                <option value="その他">その他</option>
+              </select>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Document</th>
+                    <th>Type</th>
+                    <th>Student</th>
+                    <th>Company</th>
+                    <th>Status</th>
+                    <th>Due date</th>
+                    <th class="th-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="documentTableBody">
+                  <tr class="empty-row"><td colspan="7"><div class="empty-state small"><p>No documents tracked yet.</p></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+        <!-- STUDENTS -->
+        <section class="page" id="page-students">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Track participant progress, stages, and related work.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnNewStudent">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New student</span>
+              </button>
+            </div>
+          </div>
+          <div class="filters-bar">
+            <div class="filters-left">
+              <div class="search-inline">
+                <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <input type="search" id="studentSearch" class="input" placeholder="Search name, code, company...">
+              </div>
+              <select id="studentFilterCompany" class="input input-select">
+                <option value="all">All companies</option>
+              </select>
+              <select id="studentFilterStage" class="input input-select">
+                <option value="all">All stages</option>
+              </select>
+              <select id="studentFilterStatus" class="input input-select">
+                <option value="all">All statuses</option>
+                <option value="Active">Active</option>
+                <option value="On Hold">On Hold</option>
+                <option value="Completed">Completed</option>
+                <option value="Withdrawn">Withdrawn</option>
+              </select>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Code</th>
+                    <th>Company</th>
+                    <th>Program</th>
+                    <th>Current stage</th>
+                    <th>Status</th>
+                    <th class="th-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="studentTableBody">
+                  <tr class="empty-row"><td colspan="7"><div class="empty-state small"><p>No students added yet.</p></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- CALENDAR -->
+        <section class="page" id="page-calendar">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">See deadlines, follow-ups, and schedules in one view.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnNewEvent">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New event</span>
+              </button>
+            </div>
+          </div>
+          <div class="calendar-layout">
+            <div class="panel calendar-main">
+              <div class="calendar-toolbar">
+                <div class="calendar-toolbar-left">
+                  <button class="btn-ghost btn-sm" id="calPrev" aria-label="Previous">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
+                  </button>
+                  <button class="btn-ghost btn-sm" id="calToday">Today</button>
+                  <button class="btn-ghost btn-sm" id="calNext" aria-label="Next">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 6 6 6-6 6"/></svg>
+                  </button>
+                  <h2 class="calendar-month-label" id="calMonthLabel">Month Year</h2>
+                </div>
+                <div class="calendar-toolbar-right">
+                  <div class="view-toggle" id="calViewToggle">
+                    <button class="view-toggle-btn active" data-calview="month">Month</button>
+                    <button class="view-toggle-btn" data-calview="week">Week</button>
+                    <button class="view-toggle-btn" data-calview="day">Day</button>
+                  </div>
+                </div>
+              </div>
+              <div class="calendar-grid-wrap">
+                <div class="calendar-weekdays">
+                  <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+                </div>
+                <div class="calendar-grid" id="calendarGrid"></div>
+                <div class="calendar-week-view" id="calendarWeekView" style="display:none;"></div>
+                <div class="calendar-day-view" id="calendarDayView" style="display:none;"></div>
+              </div>
+            </div>
+            <div class="panel calendar-side">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" id="calSelectedLabel">Selected date</h2>
+                  <p class="panel-subtitle" id="calSelectedSub">Agenda for this day</p>
+                </div>
+              </div>
+              <div class="panel-body" id="calDayAgenda">
+                <div class="empty-state small"><p>Select a date to see its agenda.</p></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- RECURRING TASKS -->
+        <section class="page" id="page-recurring">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Automate repeating work. A new task is generated for each occurrence.</p>
+            </div>
+            <div class="page-header-actions">
+              <button class="btn-primary" id="btnNewRecurring">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                <span>New recurring task</span>
+              </button>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title" data-i18n="Recurring templates">Recurring templates</h2>
+                <p class="panel-subtitle">Manage schedules that generate tasks automatically.</p>
+              </div>
+            </div>
+            <div class="panel-body no-padding" id="recurringList">
+              <div class="empty-state">
+                <div class="empty-icon">🔄</div>
+                <h3>No recurring tasks</h3>
+                <p>Create a recurring template for work you do regularly.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ACTIVITY LOG -->
+        <section class="page" id="page-activity">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">A timeline of important actions across your workspace.</p>
+            </div>
+          </div>
+          <div class="filters-bar">
+            <div class="filters-left">
+              <select id="activityFilterType" class="input input-select">
+                <option value="all">All activity</option>
+                <option value="task">Tasks</option>
+                <option value="followup">Follow-ups</option>
+                <option value="project">Projects</option>
+                <option value="document">Documents</option>
+                <option value="student">Students</option>
+                <option value="recurring">Recurring</option>
+                <option value="system">System</option>
+              </select>
+              <input type="date" id="activityFilterDate" class="input">
+            </div>
+            <div class="filters-right">
+              <button class="btn-ghost btn-sm" id="btnClearActivityFilter">Clear filters</button>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-body" id="activityList">
+              <div class="empty-state">
+                <div class="empty-icon">📜</div>
+                <h3>No activity yet</h3>
+                <p>Your actions will be recorded here.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ARCHIVE -->
+        <section class="page" id="page-archive">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Archived tasks are kept for reference but hidden from your active views.</p>
+            </div>
+          </div>
+          <div class="filters-bar">
+            <div class="filters-left">
+              <div class="search-inline">
+                <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <input type="search" id="archiveSearch" class="input" placeholder="Search archived tasks...">
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-body no-padding" id="archiveList">
+              <div class="empty-state">
+                <div class="empty-icon">🗄️</div>
+                <h3>Archive is empty</h3>
+                <p>Archived tasks will appear here.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- SETTINGS -->
+        <section class="page" id="page-settings">
+          <div class="page-header-row">
+            <div>
+              <p class="page-subtitle">Customize WorkTrack and manage your data.</p>
+            </div>
+          </div>
+
+          <div class="settings-layout">
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Profile">Profile</h2>
+                  <p class="panel-subtitle">Personalize your workspace.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="form-group">
+                  <label class="form-label" for="settingName" data-i18n="Your name">Your name</label>
+                  <input type="text" id="settingName" class="input" placeholder="e.g. Fathur">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="settingTimezoneNote">Workspace</label>
+                  <p class="form-hint">All data is stored locally on this device.</p>
+                </div>
+                <button class="btn-primary" id="btnSaveProfile" data-i18n="Save profile">Save profile</button>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Appearance &amp; preferences">Appearance &amp; preferences</h2>
+                  <p class="panel-subtitle">Adjust how WorkTrack looks and behaves.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="form-group">
+                  <label class="form-label" for="settingTheme" data-i18n="Theme">Theme</label>
+                  <select id="settingTheme" class="input input-select">
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                    <option value="system">System</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="settingDefaultPriority" data-i18n="Default task priority">Default task priority</label>
+                  <select id="settingDefaultPriority" class="input input-select">
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                    <option value="High">High</option>
+                    <option value="Urgent">Urgent</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="settingDateFormat" data-i18n="Date format">Date format</label>
+                  <select id="settingDateFormat" class="input input-select">
+                    <option value="DD MMM YYYY">DD MMM YYYY (15 Dec 2026)</option>
+                    <option value="YYYY-MM-DD">YYYY-MM-DD (2026-12-15)</option>
+                    <option value="DD/MM/YYYY">DD/MM/YYYY (15/12/2026)</option>
+                    <option value="MM/DD/YYYY">MM/DD/YYYY (12/15/2026)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="settingLanguage" data-i18n="Language">Language</label>
+                  <select id="settingLanguage" class="input input-select">
+                    <option value="en">English</option>
+                    <option value="id">Bahasa Indonesia</option>
+                  </select>
+                  <p class="form-hint" id="languageHint">Changes apply when you save preferences.</p>
+                </div>
+                <div class="form-group">
+                  <span class="form-label">Public holidays</span>
+                  <label class="checkbox-row" style="margin-bottom:6px;"><input type="checkbox" id="settingHolidayID"> <span>Indonesia</span></label>
+                  <label class="checkbox-row"><input type="checkbox" id="settingHolidayJP"> <span>Japan</span></label>
+                  <p class="form-hint">Shows public holidays on the calendar. When online, holidays are fetched and cached locally for offline use. You can enable both.</p>
+                </div>
+                <button class="btn-primary" id="btnSavePreferences" data-i18n="Save preferences">Save preferences</button>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Notifications">Notifications</h2>
+                  <p class="panel-subtitle">Get reminders for tasks, follow-ups, and events.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="setting-row">
+                  <div>
+                    <p class="setting-row-label">Browser notifications</p>
+                    <p class="setting-row-desc" id="notifPermissionStatus">Check permission status.</p>
+                  </div>
+                  <button class="btn-secondary" id="btnEnableNotifs">Enable</button>
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <p class="setting-row-label">Task reminders</p>
+                    <p class="setting-row-desc">Notify when a task reminder is due.</p>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="settingNotifTasks" checked><span class="switch-slider"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <p class="setting-row-label">Follow-up reminders</p>
+                    <p class="setting-row-desc">Notify when a follow-up is due.</p>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="settingNotifFollowups" checked><span class="switch-slider"></span></label>
+                </div>
+                <div class="setting-row">
+                  <div>
+                    <p class="setting-row-label">Event reminders</p>
+                    <p class="setting-row-desc">Notify for scheduled events.</p>
+                  </div>
+                  <label class="switch"><input type="checkbox" id="settingNotifEvents" checked><span class="switch-slider"></span></label>
+                </div>
+                <p class="form-hint mt-8">Reminders are checked while WorkTrack is open. Notifications may not fire when the browser is fully closed.</p>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Categories">Categories</h2>
+                  <p class="panel-subtitle">Organize tasks by category.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="category-add-row">
+                  <input type="text" id="newCategoryName" class="input" placeholder="New category name">
+                  <input type="color" id="newCategoryColor" class="input-color" value="#3b82f6" title="Color">
+                  <button class="btn-secondary" id="btnAddCategory">Add</button>
+                </div>
+                <div class="category-list" id="categoryList"></div>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Document types">Document types</h2>
+                  <p class="panel-subtitle">Options shown when creating/editing documents.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="category-add-row">
+                  <input type="text" id="newDocumentTypeName" class="input" placeholder="New document type">
+                  <button class="btn-secondary" id="btnAddDocumentType">Add</button>
+                </div>
+                <div class="category-list" id="documentTypeList"></div>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Document statuses">Document statuses</h2>
+                  <p class="panel-subtitle">Track document progress using your own status list.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="category-add-row">
+                  <input type="text" id="newDocumentStatusName" class="input" placeholder="New document status">
+                  <button class="btn-secondary" id="btnAddDocumentStatus">Add</button>
+                </div>
+                <div class="category-list" id="documentStatusList"></div>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Follow-up types">Follow-up types</h2>
+                  <p class="panel-subtitle">Communication channels for follow-ups.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="category-add-row">
+                  <input type="text" id="newFollowupTypeName" class="input" placeholder="New follow-up type">
+                  <button class="btn-secondary" id="btnAddFollowupType">Add</button>
+                </div>
+                <div class="category-list" id="followupTypeList"></div>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Follow-up statuses">Follow-up statuses</h2>
+                  <p class="panel-subtitle">Status options for follow-up tracking.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="category-add-row">
+                  <input type="text" id="newFollowupStatusName" class="input" placeholder="New follow-up status">
+                  <button class="btn-secondary" id="btnAddFollowupStatus">Add</button>
+                </div>
+                <div class="category-list" id="followupStatusList"></div>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Student stages">Student stages</h2>
+                  <p class="panel-subtitle">Customize the stages used to track participants.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="category-add-row">
+                  <input type="text" id="newStageName" class="input" placeholder="New stage name">
+                  <button class="btn-secondary" id="btnAddStage">Add</button>
+                </div>
+                <div class="category-list" id="stageList"></div>
+                <p class="form-hint mt-8">Stages are shown in order. Use the arrows to reorder.</p>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="Backup &amp; restore">Backup &amp; restore</h2>
+                  <p class="panel-subtitle">Keep your data safe. Backups include all WorkTrack data.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="backup-actions">
+                  <div class="backup-action-card">
+                    <div>
+                      <p class="setting-row-label">Export full backup (JSON)</p>
+                      <p class="setting-row-desc">Download all your data as a JSON file.</p>
+                    </div>
+                    <button class="btn-secondary" id="btnExportJson">Export JSON</button>
+                  </div>
+                  <div class="backup-action-card">
+                    <div>
+                      <p class="setting-row-label">Export tasks (CSV)</p>
+                      <p class="setting-row-desc">Download your tasks as a spreadsheet-friendly CSV.</p>
+                    </div>
+                    <button class="btn-secondary" id="btnExportCsv">Export CSV</button>
+                  </div>
+                  <div class="backup-action-card">
+                    <div>
+                      <p class="setting-row-label">Restore from backup</p>
+                      <p class="setting-row-desc">Import a JSON backup. You will choose how to apply it.</p>
+                    </div>
+                    <div>
+                      <input type="file" id="importFileInput" accept=".json,application/json" style="display:none">
+                      <button class="btn-secondary" id="btnImportJson">Restore...</button>
+                    </div>
+                  </div>
+                </div>
+                <p class="form-hint mt-8" id="lastBackupInfo">No backup created yet.</p>
+              </div>
+            </div>
+
+            <div class="panel settings-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title" data-i18n="About">About</h2>
+                  <p class="panel-subtitle">WorkTrack - Personal Work Management System</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="about-grid">
+                  <div class="about-item"><span class="about-label">Version</span><span class="about-value">1.0.0</span></div>
+                  <div class="about-item"><span class="about-label">Storage</span><span class="about-value">IndexedDB (local)</span></div>
+                  <div class="about-item"><span class="about-label">Mode</span><span class="about-value">Offline-first PWA</span></div>
+                </div>
+                <p class="form-hint mt-8">Your data stays on this device. Use Backup to move or protect it.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- Mobile bottom nav -->
+    <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+      <button class="mobile-nav-item active" data-page="dashboard">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
+        <span data-i18n="Home">Home</span>
+      </button>
+      <button class="mobile-nav-item" data-page="tasks">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l2 2 4-5"/><path d="M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg>
+        <span data-i18n="Tasks">Tasks</span>
+      </button>
+      <button class="mobile-nav-item mobile-nav-add" id="mobileQuickAdd" aria-label="Quick add">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button class="mobile-nav-item" data-page="calendar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+        <span data-i18n="Calendar">Calendar</span>
+      </button>
+      <button class="mobile-nav-item" data-page="settings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1 1 0 0 0 .2 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.8.2 1 1 0 0 0-.2.6V21a2 2 0 0 1-4 0v-.1a1 1 0 0 0-1.8-.2 1 1 0 0 0-1.8.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1 1 0 0 0-.2-1.8 1 1 0 0 0-.6-.2H3a2 2 0 0 1 0-4h.1a1 1 0 0 0 .2-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1 1 0 0 0 1.8-.2 1 1 0 0 0 .2-.6V3a2 2 0 0 1 4 0v.1a1 1 0 0 0 1.8.2 1 1 0 0 0 1.8-.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1 1 0 0 0 .2 1.8 1 1 0 0 0 .6.2H21a2 2 0 0 1 0 4h-.1a1 1 0 0 0-.6.2Z"/></svg>
+        <span data-i18n="Settings">Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- QUICK ADD MODAL -->
+  <div class="modal-overlay" id="quickAddModal">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="quickAddTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="quickAddTitle">Quick add</h2>
+          <p class="modal-subtitle">Capture a task in seconds. You can organize it later.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="quickAddModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="form-label" for="qaTitle">Task title <span class="req">*</span></label>
+          <input type="text" id="qaTitle" class="input" placeholder="What needs to be done?" autocomplete="off">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="qaDueDate">Due date</label>
+            <input type="date" id="qaDueDate" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="qaPriority">Priority</label>
+            <select id="qaPriority" class="input input-select">
+              <option value="Medium">Medium</option>
+              <option value="Low">Low</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <p class="form-hint">Saved to Inbox if no details are added. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to save.</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="quickAddModal">Cancel</button>
+        <button class="btn-primary" id="btnSaveQuickAdd">Save task</button>
+      </div>
+    </div>
+  </div>
+  <!-- TASK MODAL -->
+  <div class="modal-overlay" id="taskModal">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="taskModalTitle">New task</h2>
+          <p class="modal-subtitle">Add details, subtasks, and reminders.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="taskModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="taskId">
+        <div class="form-group">
+          <label class="form-label" for="taskTitle">Title <span class="req">*</span></label>
+          <input type="text" id="taskTitle" class="input" placeholder="Task title">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="taskDescription">Description</label>
+          <textarea id="taskDescription" class="input input-textarea" rows="3" placeholder="Add details..."></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="taskStatus">Status</label>
+            <select id="taskStatus" class="input input-select">
+              <option value="Inbox">Inbox</option>
+              <option value="To Do">To Do</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Waiting">Waiting</option>
+              <option value="Done">Done</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="taskPriority">Priority</label>
+            <select id="taskPriority" class="input input-select">
+              <option value="Low">Low</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="taskCategory">Category</label>
+            <select id="taskCategory" class="input input-select">
+              <option value="">No category</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="taskProject">Project</label>
+            <select id="taskProject" class="input input-select">
+              <option value="">No project</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="taskStartDate">Start date</label>
+            <input type="date" id="taskStartDate" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="taskDueDate">Due date</label>
+            <input type="date" id="taskDueDate" class="input">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="taskReminder">Reminder</label>
+            <input type="datetime-local" id="taskReminder" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="taskRelatedPerson">Related person / company</label>
+            <input type="text" id="taskRelatedPerson" class="input" placeholder="Name or company">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="taskStudent">Related student (optional)</label>
+            <select id="taskStudent" class="input input-select">
+              <option value="">None</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="taskDocument">Related document (optional)</label>
+            <select id="taskDocument" class="input input-select">
+              <option value="">None</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="taskTags">Tags</label>
+          <input type="text" id="taskTags" class="input" placeholder="Comma separated, e.g. visa, urgent, japan">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="taskNotes">Notes</label>
+          <textarea id="taskNotes" class="input input-textarea" rows="3" placeholder="Additional notes..."></textarea>
+        </div>
+
+        <div class="subtasks-section">
+          <div class="subtasks-header">
+            <div>
+              <h3 class="subtasks-title">Subtasks</h3>
+              <p class="subtasks-subtitle" id="subtaskProgressText">0 of 0 completed</p>
+            </div>
+            <span class="subtask-percent" id="subtaskPercent">0%</span>
+          </div>
+          <div class="progress-bar"><div class="progress-bar-fill" id="subtaskProgressBar" style="width:0%"></div></div>
+          <div class="subtask-list" id="subtaskList"></div>
+          <div class="subtask-add-row">
+            <input type="text" id="newSubtaskInput" class="input" placeholder="Add a subtask..." >
+            <button class="btn-secondary" id="btnAddSubtask">Add</button>
+          </div>
+          <p class="form-hint">Completing all subtasks does not auto-complete the main task.</p>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteTask" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="taskModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveTask">Save task</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- FOLLOW-UP MODAL -->
+  <div class="modal-overlay" id="followupModal">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="followupModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="followupModalTitle">New follow-up</h2>
+          <p class="modal-subtitle">Track who you need to follow up with and when.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="followupModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="followupId">
+        <div class="form-group">
+          <label class="form-label" for="followupTitle">Title <span class="req">*</span></label>
+          <input type="text" id="followupTitle" class="input" placeholder="e.g. Follow up contract draft with Kumiai">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="followupCompany">Company / Organization</label>
+            <input type="text" id="followupCompany" class="input" placeholder="Company name">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="followupContact">Contact person</label>
+            <input type="text" id="followupContact" class="input" placeholder="Name">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="followupType">Communication type</label>
+            <select id="followupType" class="input input-select">
+              <option value="Email">Email</option>
+              <option value="WhatsApp">WhatsApp</option>
+              <option value="Phone">Phone</option>
+              <option value="Meeting">Meeting</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="followupStatus">Status</label>
+            <select id="followupStatus" class="input input-select">
+              <option value="Waiting Response">Waiting Response</option>
+              <option value="Follow-up Due">Follow-up Due</option>
+              <option value="Response Received">Response Received</option>
+              <option value="Completed">Completed</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="followupLastContact">Last contact date</label>
+            <input type="date" id="followupLastContact" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="followupNextDate">Next follow-up date</label>
+            <input type="date" id="followupNextDate" class="input">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="followupRelatedTask">Related task (optional)</label>
+          <select id="followupRelatedTask" class="input input-select">
+            <option value="">None</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="followupNotes">Notes</label>
+          <textarea id="followupNotes" class="input input-textarea" rows="3" placeholder="Context, what was discussed, next steps..."></textarea>
+        </div>
+
+        <div class="subtasks-section" id="followupHistorySection">
+          <div class="subtasks-header">
+            <div>
+              <h3 class="subtasks-title">Communication history</h3>
+              <p class="subtasks-subtitle">Record each contact. Previous entries are kept.</p>
+            </div>
+          </div>
+          <div class="comm-history-list" id="commHistoryList">
+            <p class="form-hint">No communication recorded yet.</p>
+          </div>
+          <div class="comm-add-box">
+            <p class="form-label">Log a communication</p>
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label sr-only" for="commDate">Date</label>
+                <input type="date" id="commDate" class="input">
+              </div>
+              <div class="form-group">
+                <label class="form-label sr-only" for="commType">Type</label>
+                <select id="commType" class="input input-select">
+                  <option value="Email">Email</option>
+                  <option value="WhatsApp">WhatsApp</option>
+                  <option value="Phone">Phone</option>
+                  <option value="Meeting">Meeting</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <textarea id="commNote" class="input input-textarea" rows="2" placeholder="What was said or sent?"></textarea>
+            </div>
+            <button class="btn-secondary btn-sm" id="btnAddCommLog">Add to history</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteFollowup" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="followupModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveFollowup">Save follow-up</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROJECT MODAL -->
+  <div class="modal-overlay" id="projectModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="projectModalTitle">New project</h2>
+          <p class="modal-subtitle">Group related tasks and track progress.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="projectModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="projectId">
+        <div class="form-group">
+          <label class="form-label" for="projectName">Project name <span class="req">*</span></label>
+          <input type="text" id="projectName" class="input" placeholder="Project name">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="projectDescription">Description</label>
+          <textarea id="projectDescription" class="input input-textarea" rows="3" placeholder="What is this project about?"></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="projectStatus">Status</label>
+            <select id="projectStatus" class="input input-select">
+              <option value="Planning">Planning</option>
+              <option value="Active">Active</option>
+              <option value="On Hold">On Hold</option>
+              <option value="Completed">Completed</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="projectPriority">Priority</label>
+            <select id="projectPriority" class="input input-select">
+              <option value="Low">Low</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="projectStartDate">Start date</label>
+            <input type="date" id="projectStartDate" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="projectDueDate">Due date</label>
+            <input type="date" id="projectDueDate" class="input">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteProject" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="projectModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveProject">Save project</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DOCUMENT MODAL -->
+  <div class="modal-overlay" id="documentModal">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="documentModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="documentModalTitle">New document</h2>
+          <p class="modal-subtitle">Track a document's status and related process.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="documentModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="documentId">
+        <div class="form-group">
+          <label class="form-label" for="documentName">Document name <span class="req">*</span></label>
+          <input type="text" id="documentName" class="input" placeholder="e.g. Koyou Keiyaku-sho - Tanaka">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="documentType">Document type</label>
+            <select id="documentType" class="input input-select">
+              <option value="雇用契約書">雇用契約書</option>
+              <option value="雇用条件書">雇用条件書</option>
+              <option value="推薦状">推薦状</option>
+              <option value="COE">COE</option>
+              <option value="パスポート関連書類">パスポート関連書類</option>
+              <option value="その他">その他</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="documentStatus">Status</label>
+            <select id="documentStatus" class="input input-select">
+              <option value="Not Requested">Not Requested</option>
+              <option value="Requested">Requested</option>
+              <option value="Waiting">Waiting</option>
+              <option value="Received">Received</option>
+              <option value="Under Review">Under Review</option>
+              <option value="Revision Required">Revision Required</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="documentStudent">Related student</label>
+            <select id="documentStudent" class="input input-select">
+              <option value="">None</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="documentProject">Related project</label>
+            <select id="documentProject" class="input input-select">
+              <option value="">None</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="documentCompany">Company</label>
+          <input type="text" id="documentCompany" class="input" placeholder="Company name">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="documentRequestDate">Request date</label>
+            <input type="date" id="documentRequestDate" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="documentReceivedDate">Received date</label>
+            <input type="date" id="documentReceivedDate" class="input">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="documentDueDate">Due date</label>
+            <input type="date" id="documentDueDate" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="documentFileUrl">File / folder link</label>
+            <input type="text" id="documentFileUrl" class="input" placeholder="https://... or file path reference">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="documentNotes">Notes</label>
+          <textarea id="documentNotes" class="input input-textarea" rows="3" placeholder="Notes..."></textarea>
+        </div>
+
+        <div class="subtasks-section">
+          <div class="subtasks-header">
+            <div>
+              <h3 class="subtasks-title">Document checklist</h3>
+              <p class="subtasks-subtitle">Track multiple items within this document process.</p>
+            </div>
+          </div>
+          <div class="subtask-list" id="docChecklistList"></div>
+          <div class="subtask-add-row">
+            <input type="text" id="newDocCheckInput" class="input" placeholder="Add checklist item...">
+            <button class="btn-secondary" id="btnAddDocCheck">Add</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteDocument" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="documentModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveDocument">Save document</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- STUDENT MODAL -->
+  <div class="modal-overlay" id="studentModal">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="studentModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="studentModalTitle">New student</h2>
+          <p class="modal-subtitle">Track a participant's process. Do not store sensitive personal data.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="studentModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="studentId">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="studentName">Name <span class="req">*</span></label>
+            <input type="text" id="studentName" class="input" placeholder="Student name">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="studentCode">Internal code</label>
+            <input type="text" id="studentCode" class="input" placeholder="e.g. ST-001">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="studentCompany">Company</label>
+            <input type="text" id="studentCompany" class="input" placeholder="Company / Kumiai">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="studentJob">Job category</label>
+            <input type="text" id="studentJob" class="input" placeholder="e.g. Kaigo, Construction">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="studentProgram">Program type</label>
+            <input type="text" id="studentProgram" class="input" placeholder="e.g. Tokutei Ginou, Ginou Jisshu">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="studentStatus">Status</label>
+            <select id="studentStatus" class="input input-select">
+              <option value="Active">Active</option>
+              <option value="On Hold">On Hold</option>
+              <option value="Completed">Completed</option>
+              <option value="Withdrawn">Withdrawn</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="studentStage">Current stage</label>
+          <select id="studentStage" class="input input-select"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="studentNotes">Notes</label>
+          <textarea id="studentNotes" class="input input-textarea" rows="3" placeholder="General notes (no sensitive personal data)"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteStudent" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="studentModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveStudent">Save student</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EVENT MODAL -->
+  <div class="modal-overlay" id="eventModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="eventModalTitle">New event</h2>
+          <p class="modal-subtitle">Add a schedule item to your calendar.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="eventModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="eventId">
+        <div class="form-group">
+          <label class="form-label" for="eventTitle">Title <span class="req">*</span></label>
+          <input type="text" id="eventTitle" class="input" placeholder="Event title">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="eventDate">Date</label>
+            <input type="date" id="eventDate" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="eventTime">Time (optional)</label>
+            <input type="time" id="eventTime" class="input">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="eventEndDate">End date (optional)</label>
+          <input type="date" id="eventEndDate" class="input">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="eventDescription">Description</label>
+          <textarea id="eventDescription" class="input input-textarea" rows="3" placeholder="Details..."></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="eventReminder">Reminder</label>
+          <input type="datetime-local" id="eventReminder" class="input">
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteEvent" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="eventModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveEvent">Save event</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RECURRING MODAL -->
+  <div class="modal-overlay" id="recurringModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="recurringModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="recurringModalTitle">New recurring task</h2>
+          <p class="modal-subtitle">Create a template that generates tasks on a schedule.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="recurringModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="recurringId">
+        <div class="form-group">
+          <label class="form-label" for="recurringTitle">Title <span class="req">*</span></label>
+          <input type="text" id="recurringTitle" class="input" placeholder="e.g. Send weekly report">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recurringDescription">Description</label>
+          <textarea id="recurringDescription" class="input input-textarea" rows="2" placeholder="Details..."></textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="recurringFrequency">Frequency</label>
+            <select id="recurringFrequency" class="input input-select">
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+              <option value="monthly">Monthly</option>
+              <option value="custom">Custom interval (days)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="recurringInterval">Interval</label>
+            <input type="number" id="recurringInterval" class="input" min="1" value="1">
+            <p class="form-hint">Every N days/weeks/months.</p>
+          </div>
+        </div>
+        <div class="form-group" id="recurringDaysWrap" style="display:none;">
+          <label class="form-label">Days of week</label>
+          <div class="days-picker" id="recurringDaysPicker">
+            <label class="day-pill"><input type="checkbox" value="1"><span>Mon</span></label>
+            <label class="day-pill"><input type="checkbox" value="2"><span>Tue</span></label>
+            <label class="day-pill"><input type="checkbox" value="3"><span>Wed</span></label>
+            <label class="day-pill"><input type="checkbox" value="4"><span>Thu</span></label>
+            <label class="day-pill"><input type="checkbox" value="5"><span>Fri</span></label>
+            <label class="day-pill"><input type="checkbox" value="6"><span>Sat</span></label>
+            <label class="day-pill"><input type="checkbox" value="0"><span>Sun</span></label>
+          </div>
+        </div>
+        <div class="form-group" id="recurringDayOfMonthWrap" style="display:none;">
+          <label class="form-label" for="recurringDayOfMonth">Day of month</label>
+          <input type="number" id="recurringDayOfMonth" class="input" min="1" max="31" value="1">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="recurringNext">Next occurrence</label>
+            <input type="date" id="recurringNext" class="input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="recurringPriority">Priority</label>
+            <select id="recurringPriority" class="input input-select">
+              <option value="Low">Low</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="recurringCategory">Category</label>
+          <select id="recurringCategory" class="input input-select">
+            <option value="">No category</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="toggle-row">
+            <input type="checkbox" id="recurringActive" checked>
+            <span>Active (generate tasks automatically)</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-split">
+        <div class="modal-footer-left">
+          <button class="btn-ghost danger-text" id="btnDeleteRecurring" style="display:none;">Delete</button>
+        </div>
+        <div class="modal-footer-right">
+          <button class="btn-ghost" data-close-modal="recurringModal">Cancel</button>
+          <button class="btn-primary" id="btnSaveRecurring">Save recurring task</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <!-- DAILY REVIEW MODAL -->
+  <div class="modal-overlay" id="reviewModal">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="reviewModalTitle">Daily review</h2>
+          <p class="modal-subtitle" id="reviewModalSubtitle">Review your day.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="reviewModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="reviewModalBody">
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="reviewModal">Close</button>
+        <button class="btn-primary" id="btnSaveReview">Save review notes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM MODAL -->
+  <div class="modal-overlay" id="confirmModal">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="confirmTitle">Confirm</h2>
+          <p class="modal-subtitle" id="confirmMessage">Are you sure?</p>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" id="confirmCancel">Cancel</button>
+        <button class="btn-danger" id="confirmOk">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RESTORE MODAL -->
+  <div class="modal-overlay" id="restoreModal">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="restoreTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="restoreTitle">Restore backup</h2>
+          <p class="modal-subtitle" id="restoreMessage">Choose how to apply this backup.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="restoreModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="restore-info" id="restoreInfo"></div>
+        <div class="restore-options">
+          <label class="restore-option">
+            <input type="radio" name="restoreMode" value="merge" checked>
+            <span>
+              <span class="restore-option-title">Merge with existing data</span>
+              <span class="restore-option-desc">Keep current records and add/update records from the backup.</span>
+            </span>
+          </label>
+          <label class="restore-option">
+            <input type="radio" name="restoreMode" value="replace">
+            <span>
+              <span class="restore-option-title">Replace all data</span>
+              <span class="restore-option-desc">Erase current data and restore only from this backup.</span>
+            </span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="restoreModal">Cancel</button>
+        <button class="btn-primary" id="btnConfirmRestore">Restore</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Generic detail drawer (for student/project view) -->
+  <div class="modal-overlay" id="detailModal">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="detailModalTitle">Details</h2>
+          <p class="modal-subtitle" id="detailModalSubtitle"></p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="detailModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="detailModalBody"></div>
+      <div class="modal-footer" id="detailModalFooter">
+        <button class="btn-ghost" data-close-modal="detailModal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,4162 @@
+﻿/**
+ * WorkTrack - App (main)
+ * Single-module app that wires UI to IndexedDB.
+ */
+import {
+  openDB, dbGet, dbGetAll, dbPut, dbDelete, dbBulkPut, dbBulkDelete,
+  dbClearMany, dbExportAll, dbImportAll, STORES
+} from './db.js';
+import {
+  uid, todayISO, toISODate, nowISO, parseDateInput, startOfDay, isSameDay,
+  addDays, diffDays, isOverdue, isToday, isWithinNextDays, formatDate,
+  formatDateLong, formatDateTime, relativeDueLabel, monthLabel, getMonthMatrix,
+  getWeekDates, escapeHTML, truncate, debounce, isValidUrl, csvEscape,
+  downloadBlob, timeAgo, toLocalInputValue, fromLocalInputValue
+} from './utils.js';
+
+/* ------------------------------------------------------------------ */
+/* Constants & State                                                  */
+/* ------------------------------------------------------------------ */
+const APP_VERSION = '1.0.0';
+const DB_SCHEMA_VERSION = 1;
+
+const DEFAULT_STAGES = [
+  'Registration',
+  'Document Preparation',
+  'Language Examination',
+  'Skill Examination',
+  'Interview',
+  'Employment Contract',
+  'COE / Visa',
+  'Departure Preparation',
+  'Departed'
+];
+
+// Keep these as a superset of values the app already uses so existing data stays selectable.
+const DEFAULT_DOCUMENT_TYPES = ['雇用契約書', '雇用条件書', '推薦状', 'COE', '1号特定技能外国人支援計画書', 'パスポート', 'パスポート関連書類', '在留カード', '住民票', '写真', '履歴書', '卒業証明書', 'その他'];
+const DEFAULT_DOCUMENT_STATUSES = ['Not Requested', 'Requested', 'Waiting', 'Submitted', 'Received', 'Under Review', 'Revision Required', 'Completed'];
+const DEFAULT_FOLLOWUP_TYPES = ['Email', 'Phone', 'WhatsApp', 'LINE', 'Meeting', 'Document Request', 'Other'];
+const DEFAULT_FOLLOWUP_STATUSES = ['Waiting Response', 'Follow-up Due', 'In Progress', 'Response Received', 'No Response', 'Completed', 'Cancelled'];
+
+const DEFAULT_CATEGORIES = [
+  { id: uid(), name: 'Administrative', color: '#3b82f6' },
+  { id: uid(), name: 'Operational', color: '#10b981' },
+  { id: uid(), name: 'Documents', color: '#f59e0b' },
+  { id: uid(), name: 'Communication', color: '#8b5cf6' },
+  { id: uid(), name: 'Student', color: '#ec4899' },
+  { id: uid(), name: 'Personal', color: '#64748b' }
+];
+
+const DEFAULT_SETTINGS = {
+  profileName: '',
+  theme: 'light',
+  defaultPriority: 'Medium',
+  studentStages: [...DEFAULT_STAGES],
+  documentTypes: [...DEFAULT_DOCUMENT_TYPES],
+  documentStatuses: [...DEFAULT_DOCUMENT_STATUSES],
+  followupTypes: [...DEFAULT_FOLLOWUP_TYPES],
+  followupStatuses: [...DEFAULT_FOLLOWUP_STATUSES],
+  dateFormat: 'DD MMM YYYY',
+  language: 'en',
+  holidayCountry: 'none', // legacy single-select (compat)
+  holidayCountries: [], // ['ID','JP']
+  holidayCache: {}, // { ID: {year:{date:name}}, JP: ... } cached locally (offline-first)
+  notifTasks: true,
+  notifFollowups: true,
+  notifEvents: true,
+  lastBackupAt: '',
+  notifiedReminderKeys: {}, // { reminderKey: isoString }
+};
+
+const state = {
+  page: 'dashboard',
+  tasks: [],
+  subtasks: [],
+  projects: [],
+  documents: [],
+  docChecklists: [],
+  students: [],
+  followups: [],
+  communications: [],
+  events: [],
+  recurring: [],
+  activity: [],
+  categories: [],
+  reviews: [],
+  settings: { ...DEFAULT_SETTINGS },
+  // UI
+  taskView: 'list',
+  taskFilters: { search: '', status: 'active', priority: 'all', category: 'all', project: 'all', sort: 'dueDate' },
+  taskSelection: new Set(),
+  followupFilters: { search: '', status: 'active', type: 'all' },
+  projectFilters: { search: '', status: 'active' },
+  documentFilters: { search: '', status: 'all', type: 'all' },
+  studentFilters: { search: '', company: 'all', stage: 'all', status: 'all' },
+  archiveSearch: '',
+  activityFilters: { type: 'all', date: '' },
+  calendar: { year: new Date().getFullYear(), month: new Date().getMonth(), view: 'month', selected: todayISO() },
+  pendingRestore: null,
+  confirmResolver: null,
+  reviewDraft: { type: 'morning', date: todayISO(), notes: '', priorities: ['', '', ''], reschedule: '' },
+};
+
+/* ------------------------------------------------------------------ */
+/* Bootstrap                                                          */
+/* ------------------------------------------------------------------ */
+document.addEventListener('DOMContentLoaded', init);
+
+async function init() {
+  try {
+    await openDB();
+    await ensureDefaults();
+    await loadAll();
+    bindEvents();
+    applyTheme();
+    applySettingsToUI();
+    renderAll();
+    routeFromHash();
+    registerServiceWorker();
+    handleInstallPrompt();
+    runReminderCheck('startup');
+    setInterval(() => runReminderCheck('interval'), 60000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { runReminderCheck('visible'); refreshAll(); }
+    });
+    // daily rollover check for recurring
+    setInterval(generateRecurringIfDue, 5 * 60 * 1000);
+    generateRecurringIfDue();
+  } catch (err) {
+    console.error('WorkTrack init failed', err);
+    showToast('Failed to initialize app. See console for details.', 'error');
+  }
+}
+
+async function ensureDefaults() {
+  const settingsRows = await dbGetAll('settings');
+  if (settingsRows.length === 0) {
+    // first run
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+      await dbPut('settings', { key, value });
+    }
+    for (const cat of DEFAULT_CATEGORIES) {
+      await dbPut('categories', cat);
+    }
+    await dbPut('settings', { key: 'studentStages', value: DEFAULT_STAGES });
+    await logActivity('system', 'system', 'initialized', 'WorkTrack was initialized', 'Workspace ready');
+  } else {
+    // ensure studentStages exist
+    const hasStages = settingsRows.find((r) => r.key === 'studentStages');
+    if (!hasStages) await dbPut('settings', { key: 'studentStages', value: DEFAULT_STAGES });
+    // ensure new settings keys exist
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+      if (!settingsRows.find((r) => r.key === key)) {
+        await dbPut('settings', { key, value });
+      }
+    }
+  }
+}
+
+async function loadAll() {
+  const [tasks, subtasks, projects, documents, docChecklists, students, followups, communications, events, recurring, activity, categories, reviews, settingsRows] = await Promise.all([
+    dbGetAll('tasks'), dbGetAll('subtasks'), dbGetAll('projects'), dbGetAll('documents'), dbGetAll('doc_checklists'),
+    dbGetAll('students'), dbGetAll('followups'), dbGetAll('communications'), dbGetAll('events'), dbGetAll('recurring'),
+    dbGetAll('activity'), dbGetAll('categories'), dbGetAll('reviews'), dbGetAll('settings')
+  ]);
+  state.tasks = tasks;
+  state.subtasks = subtasks;
+  state.projects = projects;
+  state.documents = documents;
+  state.docChecklists = docChecklists;
+  state.students = students;
+  state.followups = followups;
+  state.communications = communications;
+  state.events = events;
+  state.recurring = recurring;
+  state.activity = activity;
+  state.categories = categories;
+  state.reviews = reviews;
+  // settings
+  const s = { ...DEFAULT_SETTINGS };
+  for (const row of settingsRows) s[row.key] = row.value;
+  // Merge notifiedReminderKeys safely
+  if (!s.notifiedReminderKeys || typeof s.notifiedReminderKeys !== 'object') s.notifiedReminderKeys = {};
+  state.settings = s;
+}
+
+async function refreshAll() {
+  await loadAll();
+  renderAll();
+}
+
+function saveSetting(key, value) {
+  state.settings[key] = value;
+  return dbPut('settings', { key, value });
+}
+/* ------------------------------------------------------------------ */
+/* Event binding                                                      */
+/* ------------------------------------------------------------------ */
+function bindEvents() {
+  // Sidebar nav
+  document.getElementById('mainNav').addEventListener('click', onNavClick);
+  document.getElementById('mobileNav').addEventListener('click', onNavClick);
+  document.getElementById('brandHome').addEventListener('click', () => navigate('dashboard'));
+  document.getElementById('brandHome').addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate('dashboard'); });
+
+  // Mobile sidebar
+  const sidebar = document.getElementById('sidebar');
+  const overlay = document.getElementById('sidebarOverlay');
+  document.getElementById('mobileMenuBtn').addEventListener('click', () => { sidebar.classList.add('open'); overlay.classList.add('show'); });
+  document.getElementById('sidebarClose').addEventListener('click', closeSidebar);
+  overlay.addEventListener('click', closeSidebar);
+
+  // Quick add
+  document.getElementById('btnQuickAddTop').addEventListener('click', openQuickAdd);
+  document.getElementById('mobileQuickAdd').addEventListener('click', openQuickAdd);
+  document.getElementById('btnInboxQuickAdd').addEventListener('click', openQuickAdd);
+  document.getElementById('btnSaveQuickAdd').addEventListener('click', saveQuickAdd);
+  document.getElementById('qaTitle').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveQuickAdd(); }
+  });
+
+  // Global search
+  document.getElementById('globalSearchInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const q = e.target.value.trim();
+      if (q) {
+        state.taskFilters.search = q;
+        state.taskFilters.status = 'all';
+        navigate('tasks');
+        document.getElementById('taskSearch').value = q;
+        renderTasks();
+      }
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && !isFormField(document.activeElement)) {
+      e.preventDefault();
+      const g = document.getElementById('globalSearchInput');
+      if (g && window.innerWidth > 720) g.focus();
+    }
+    if (e.key === 'Escape') closeTopModal();
+  });
+
+  // Tasks
+  document.getElementById('btnNewTask').addEventListener('click', () => openTaskModal());
+  document.getElementById('btnEmptyNewTask').addEventListener('click', () => openTaskModal());
+  document.getElementById('btnSaveTask').addEventListener('click', saveTask);
+  document.getElementById('btnDeleteTask').addEventListener('click', deleteTaskFromModal);
+  document.getElementById('taskSearch').addEventListener('input', debounce((e) => { state.taskFilters.search = e.target.value; renderTasks(); }, 250));
+  document.getElementById('taskFilterStatus').addEventListener('change', (e) => { state.taskFilters.status = e.target.value; state.taskFilters._quick = null; renderTasks(); });
+  document.getElementById('taskFilterPriority').addEventListener('change', (e) => { state.taskFilters.priority = e.target.value; renderTasks(); });
+  document.getElementById('taskFilterCategory').addEventListener('change', (e) => { state.taskFilters.category = e.target.value; renderTasks(); });
+  document.getElementById('taskFilterProject').addEventListener('change', (e) => { state.taskFilters.project = e.target.value; renderTasks(); });
+  document.getElementById('taskSort').addEventListener('change', (e) => { state.taskFilters.sort = e.target.value; renderTasks(); });
+  document.getElementById('taskViewToggle').addEventListener('click', onTaskViewToggle);
+  document.getElementById('taskSelectAll').addEventListener('change', onTaskSelectAll);
+  document.getElementById('bulkStatusSelect').addEventListener('change', onBulkStatus);
+  document.getElementById('bulkArchiveBtn').addEventListener('click', onBulkArchive);
+  document.getElementById('bulkDeleteBtn').addEventListener('click', onBulkDelete);
+  document.getElementById('bulkClearBtn').addEventListener('click', clearTaskSelection);
+  document.getElementById('btnAddSubtask').addEventListener('click', addSubtaskFromModal);
+  document.getElementById('newSubtaskInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addSubtaskFromModal(); } });
+
+  // Follow-ups
+  document.getElementById('btnNewFollowup').addEventListener('click', () => openFollowupModal());
+  document.getElementById('btnSaveFollowup').addEventListener('click', saveFollowup);
+  document.getElementById('btnDeleteFollowup').addEventListener('click', deleteFollowupFromModal);
+  document.getElementById('btnAddCommLog').addEventListener('click', addCommLogFromModal);
+  document.getElementById('followupSearch').addEventListener('input', debounce((e) => { state.followupFilters.search = e.target.value; renderFollowups(); }, 250));
+  document.getElementById('followupFilterStatus').addEventListener('change', (e) => { state.followupFilters.status = e.target.value; renderFollowups(); });
+  document.getElementById('followupFilterType').addEventListener('change', (e) => { state.followupFilters.type = e.target.value; renderFollowups(); });
+
+  // Projects
+  document.getElementById('btnNewProject').addEventListener('click', () => openProjectModal());
+  document.getElementById('btnSaveProject').addEventListener('click', saveProject);
+  document.getElementById('btnDeleteProject').addEventListener('click', deleteProjectFromModal);
+  document.getElementById('projectSearch').addEventListener('input', debounce((e) => { state.projectFilters.search = e.target.value; renderProjects(); }, 250));
+  document.getElementById('projectFilterStatus').addEventListener('change', (e) => { state.projectFilters.status = e.target.value; renderProjects(); });
+
+  // Documents
+  document.getElementById('btnNewDocument').addEventListener('click', () => openDocumentModal());
+  document.getElementById('btnSaveDocument').addEventListener('click', saveDocument);
+  document.getElementById('btnDeleteDocument').addEventListener('click', deleteDocumentFromModal);
+  document.getElementById('btnAddDocCheck').addEventListener('click', addDocCheckFromModal);
+  document.getElementById('newDocCheckInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addDocCheckFromModal(); } });
+  document.getElementById('documentSearch').addEventListener('input', debounce((e) => { state.documentFilters.search = e.target.value; renderDocuments(); }, 250));
+  document.getElementById('documentFilterStatus').addEventListener('change', (e) => { state.documentFilters.status = e.target.value; renderDocuments(); });
+  document.getElementById('documentFilterType').addEventListener('change', (e) => { state.documentFilters.type = e.target.value; renderDocuments(); });
+
+  // Students
+  document.getElementById('btnNewStudent').addEventListener('click', () => openStudentModal());
+  document.getElementById('btnSaveStudent').addEventListener('click', saveStudent);
+  document.getElementById('btnDeleteStudent').addEventListener('click', deleteStudentFromModal);
+  document.getElementById('studentSearch').addEventListener('input', debounce((e) => { state.studentFilters.search = e.target.value; renderStudents(); }, 250));
+  document.getElementById('studentFilterCompany').addEventListener('change', (e) => { state.studentFilters.company = e.target.value; renderStudents(); });
+  document.getElementById('studentFilterStage').addEventListener('change', (e) => { state.studentFilters.stage = e.target.value; renderStudents(); });
+  document.getElementById('studentFilterStatus').addEventListener('change', (e) => { state.studentFilters.status = e.target.value; renderStudents(); });
+
+  // Calendar
+  document.getElementById('btnNewEvent').addEventListener('click', () => openEventModal());
+  document.getElementById('btnSaveEvent').addEventListener('click', saveEvent);
+  document.getElementById('btnDeleteEvent').addEventListener('click', deleteEventFromModal);
+  document.getElementById('calPrev').addEventListener('click', () => shiftCalendar(-1));
+  document.getElementById('calNext').addEventListener('click', () => shiftCalendar(1));
+  document.getElementById('calToday').addEventListener('click', () => { const n = new Date(); state.calendar.year = n.getFullYear(); state.calendar.month = n.getMonth(); state.calendar.selected = todayISO(); renderCalendar(); });
+  document.getElementById('calViewToggle').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-calview]');
+    if (!btn) return;
+    state.calendar.view = btn.dataset.calview;
+    document.querySelectorAll('[data-calview]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderCalendar();
+  });
+
+  // Recurring
+  document.getElementById('btnNewRecurring').addEventListener('click', () => openRecurringModal());
+  document.getElementById('btnSaveRecurring').addEventListener('click', saveRecurring);
+  document.getElementById('btnDeleteRecurring').addEventListener('click', deleteRecurringFromModal);
+  document.getElementById('recurringFrequency').addEventListener('change', syncRecurringForm);
+
+  // Activity
+  document.getElementById('activityFilterType').addEventListener('change', (e) => { state.activityFilters.type = e.target.value; renderActivity(); });
+  document.getElementById('activityFilterDate').addEventListener('change', (e) => { state.activityFilters.date = e.target.value; renderActivity(); });
+  document.getElementById('btnClearActivityFilter').addEventListener('click', () => {
+    state.activityFilters = { type: 'all', date: '' };
+    document.getElementById('activityFilterType').value = 'all';
+    document.getElementById('activityFilterDate').value = '';
+    renderActivity();
+  });
+
+  // Archive
+  document.getElementById('archiveSearch').addEventListener('input', debounce((e) => { state.archiveSearch = e.target.value; renderArchive(); }, 250));
+  document.getElementById('btnClearInboxDone').addEventListener('click', clearInboxDone);
+
+  // Settings
+  document.getElementById('btnSaveProfile').addEventListener('click', saveProfile);
+  document.getElementById('btnSavePreferences').addEventListener('click', savePreferences);
+  document.getElementById('btnEnableNotifs').addEventListener('click', requestNotificationPermission);
+  document.getElementById('settingNotifTasks').addEventListener('change', (e) => saveSetting('notifTasks', e.target.checked));
+  document.getElementById('settingNotifFollowups').addEventListener('change', (e) => saveSetting('notifFollowups', e.target.checked));
+  document.getElementById('settingNotifEvents').addEventListener('change', (e) => saveSetting('notifEvents', e.target.checked));
+  document.getElementById('btnAddCategory').addEventListener('click', addCategory);
+  document.getElementById('btnAddStage').addEventListener('click', addStage);
+  // Editable option lists
+  document.getElementById('btnAddDocumentType')?.addEventListener('click', () => addOptionItem('documentTypes', 'newDocumentTypeName'));
+  document.getElementById('newDocumentTypeName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOptionItem('documentTypes', 'newDocumentTypeName'); } });
+  document.getElementById('btnAddDocumentStatus')?.addEventListener('click', () => addOptionItem('documentStatuses', 'newDocumentStatusName'));
+  document.getElementById('newDocumentStatusName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOptionItem('documentStatuses', 'newDocumentStatusName'); } });
+  document.getElementById('btnAddFollowupType')?.addEventListener('click', () => addOptionItem('followupTypes', 'newFollowupTypeName'));
+  document.getElementById('newFollowupTypeName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOptionItem('followupTypes', 'newFollowupTypeName'); } });
+  document.getElementById('btnAddFollowupStatus')?.addEventListener('click', () => addOptionItem('followupStatuses', 'newFollowupStatusName'));
+  document.getElementById('newFollowupStatusName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOptionItem('followupStatuses', 'newFollowupStatusName'); } });
+  document.getElementById('btnExportJson').addEventListener('click', exportJSON);
+  document.getElementById('btnExportCsv').addEventListener('click', exportCSV);
+  document.getElementById('btnImportJson').addEventListener('click', () => document.getElementById('importFileInput').click());
+  document.getElementById('importFileInput').addEventListener('change', handleImportFile);
+  document.getElementById('btnConfirmRestore').addEventListener('click', confirmRestore);
+
+  // Reviews
+  document.getElementById('btnMorningReview').addEventListener('click', () => openReview('morning'));
+  document.getElementById('btnEodReview').addEventListener('click', () => openReview('evening'));
+  document.getElementById('btnSaveReview').addEventListener('click', saveReview);
+
+  // Modals generic close
+  document.body.addEventListener('click', (e) => {
+    const closeBtn = e.target.closest('[data-close-modal]');
+    if (closeBtn) closeModal(closeBtn.getAttribute('data-close-modal'));
+    if (e.target.classList.contains('modal-overlay')) closeModal(e.target.id);
+  });
+
+  // Confirm modal
+  document.getElementById('confirmCancel').addEventListener('click', () => resolveConfirm(false));
+  document.getElementById('confirmOk').addEventListener('click', () => resolveConfirm(true));
+
+  // Delegated clicks inside main content
+  document.getElementById('mainContent').addEventListener('click', onMainContentClick);
+
+  // Dashboard goto
+  document.body.addEventListener('click', (e) => {
+    const goto = e.target.closest('[data-goto]');
+    if (goto && !e.target.closest('.modal-overlay')) {
+      const page = goto.getAttribute('data-goto');
+      const filter = goto.getAttribute('data-filter');
+      handleGoto(page, filter);
+    }
+  });
+
+  // hash routing
+  window.addEventListener('hashchange', routeFromHash);
+
+  // Notification button
+  document.getElementById('notificationBtn').addEventListener('click', handleNotificationBell);
+
+  // Delegated subtask/comm actions inside modals
+  document.getElementById('subtaskList').addEventListener('click', onSubtaskListClick);
+  document.getElementById('docChecklistList').addEventListener('click', onDocChecklistClick);
+}
+
+function isFormField(el) {
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+}
+
+function onNavClick(e) {
+  const btn = e.target.closest('[data-page]');
+  if (!btn) return;
+  navigate(btn.dataset.page);
+}
+
+function handleGoto(page, filter) {
+  if (page === 'tasks') {
+    if (filter) {
+      if (filter === 'active') { state.taskFilters.status = 'active'; }
+      else if (filter === 'today') { state.taskFilters.status = 'active'; state.taskFilters._quick = 'today'; }
+      else if (filter === 'overdue') { state.taskFilters.status = 'active'; state.taskFilters._quick = 'overdue'; }
+      else if (filter === 'waiting') { state.taskFilters.status = 'Waiting'; state.taskFilters._quick = null; }
+      else if (filter === 'completed') { state.taskFilters.status = 'Done'; state.taskFilters._quick = null; }
+      syncTaskFilterUI();
+    }
+    navigate('tasks');
+    renderTasks();
+  } else if (page === 'followups') {
+    navigate('followups');
+    renderFollowups();
+  } else {
+    navigate(page);
+  }
+}
+
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarOverlay').classList.remove('show');
+}
+/* ------------------------------------------------------------------ */
+/* Navigation / routing                                               */
+/* ------------------------------------------------------------------ */
+const PAGE_TITLES = {
+  dashboard: 'Dashboard',
+  inbox: 'Inbox',
+  tasks: 'My Tasks',
+  followups: 'Follow-ups',
+  projects: 'Projects',
+  documents: 'Documents',
+  students: 'Students',
+  calendar: 'Calendar',
+  recurring: 'Recurring Tasks',
+  activity: 'Activity Log',
+  archive: 'Archive',
+  settings: 'Settings'
+};
+
+function navigate(page) {
+  if (!PAGE_TITLES[page]) page = 'dashboard';
+  state.page = page;
+  document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === `page-${page}`));
+  document.querySelectorAll('.nav-item[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === page));
+  document.querySelectorAll('.mobile-nav-item[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === page));
+  const title = t(PAGE_TITLES[page]);
+  document.getElementById('pageTitle').textContent = title;
+  document.getElementById('pageBreadcrumb').textContent = page === 'dashboard' ? t('Workspace') : `${t('Workspace')} / ${title}`;
+  closeSidebar();
+  if (location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
+  renderPage(page);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function routeFromHash() {
+  const page = (location.hash || '#dashboard').replace('#', '').trim();
+  navigate(PAGE_TITLES[page] ? page : 'dashboard');
+}
+
+function renderAll() {
+  applyLanguage();
+  renderBadges();
+  renderDashboard();
+  renderPage(state.page);
+  refreshSelectOptions();
+}
+
+function renderPage(page) {
+  switch (page) {
+    case 'dashboard': renderDashboard(); break;
+    case 'inbox': renderInbox(); break;
+    case 'tasks': renderTasks(); break;
+    case 'followups': renderFollowups(); break;
+    case 'projects': renderProjects(); break;
+    case 'documents': renderDocuments(); break;
+    case 'students': renderStudents(); break;
+    case 'calendar': renderCalendar(); break;
+    case 'recurring': renderRecurring(); break;
+    case 'activity': renderActivity(); break;
+    case 'archive': renderArchive(); break;
+    case 'settings': renderSettings(); break;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* UI helpers                                                         */
+/* ------------------------------------------------------------------ */
+function showToast(message, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  // close others except confirm stacking? keep simple: close other non-confirm modals
+  document.querySelectorAll('.modal-overlay.show').forEach((m) => {
+    if (m.id !== id && m.id !== 'confirmModal') m.classList.remove('show');
+  });
+  el.classList.add('show');
+  document.body.style.overflow = 'hidden';
+  // focus first input
+  requestAnimationFrame(() => {
+    const first = el.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select');
+    if (first) first.focus({ preventScroll: true });
+  });
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('show');
+  if (!document.querySelectorAll('.modal-overlay.show').length) document.body.style.overflow = '';
+  if (id === 'taskModal') resetTaskModal();
+  if (id === 'followupModal') resetFollowupModal();
+  if (id === 'documentModal') resetDocumentModal();
+  if (id === 'restoreModal') { state.pendingRestore = null; document.getElementById('importFileInput').value = ''; }
+}
+
+function closeTopModal() {
+  const open = [...document.querySelectorAll('.modal-overlay.show')];
+  if (open.length === 0) return;
+  // close last shown (confirm takes priority)
+  const confirm = open.find((m) => m.id === 'confirmModal');
+  if (confirm) { resolveConfirm(false); return; }
+  closeModal(open[open.length - 1].id);
+}
+
+function confirmDialog({ title, message, okText = 'Confirm', danger = true }) {
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmMessage').textContent = message;
+  const okBtn = document.getElementById('confirmOk');
+  okBtn.textContent = okText;
+  okBtn.className = danger ? 'btn-danger' : 'btn-primary';
+  openModal('confirmModal');
+  return new Promise((resolve) => { state.confirmResolver = resolve; });
+}
+
+function resolveConfirm(result) {
+  const resolver = state.confirmResolver;
+  state.confirmResolver = null;
+  closeModal('confirmModal');
+  if (resolver) resolver(result);
+}
+
+function setBadge(id, count, danger = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (count > 0) {
+    el.textContent = count > 99 ? '99+' : String(count);
+    el.classList.add('show');
+    el.classList.toggle('badge-danger', !!danger);
+  } else {
+    el.textContent = '';
+    el.classList.remove('show', 'badge-danger');
+  }
+}
+
+function statusPill(status) {
+  const map = {
+    'Inbox': 'pill-gray',
+    'To Do': 'pill-blue',
+    'In Progress': 'pill-amber',
+    'Waiting': 'pill-violet',
+    'Done': 'pill-green',
+    'Completed': 'pill-green',
+    'Cancelled': 'pill-gray',
+    'Planning': 'pill-slate',
+    'Active': 'pill-blue',
+    'On Hold': 'pill-amber',
+    'Waiting Response': 'pill-violet',
+    'Follow-up Due': 'pill-amber',
+    'Response Received': 'pill-green',
+    'Not Requested': 'pill-gray',
+    'Requested': 'pill-blue',
+    'Received': 'pill-green',
+    'Under Review': 'pill-amber',
+    'Revision Required': 'pill-red',
+    'Withdrawn': 'pill-gray',
+  };
+  return `<span class="pill ${map[status] || 'pill-gray'}">${escapeHTML(status)}</span>`;
+}
+
+function priorityPill(priority) {
+  const map = { Low: 'pill-gray', Medium: 'pill-blue', High: 'pill-amber', Urgent: 'pill-red' };
+  return `<span class="pill ${map[priority] || 'pill-gray'}"><span class="priority-dot ${String(priority||'').toLowerCase()}" style="margin-right:5px;"></span>${escapeHTML(priority)}</span>`;
+}
+
+function dueCell(dateStr, status) {
+  if (!dateStr) return '<span class="td-muted">—</span>';
+  const overdue = isOverdue(dateStr) && status !== 'Done' && status !== 'Completed' && status !== 'Cancelled';
+  const today = isToday(dateStr);
+  const cls = overdue ? 'overdue' : (today ? 'today' : '');
+  const label = overdue ? `${formatDate(dateStr, state.settings.dateFormat)} (overdue)` : (today ? `Today` : formatDate(dateStr, state.settings.dateFormat));
+  return `<span class="${cls}">${escapeHTML(label)}</span>`;
+}
+
+function fmtDate(dateStr) {
+  return dateStr ? formatDate(dateStr, state.settings.dateFormat) : '';
+}
+
+function fmtDateTime(isoStr) {
+  return isoStr ? formatDateTime(isoStr, state.settings.dateFormat) : '';
+}
+
+function getCategory(id) { return state.categories.find((c) => c.id === id) || null; }
+function getProject(id) { return state.projects.find((p) => p.id === id) || null; }
+function getStudent(id) { return state.students.find((s) => s.id === id) || null; }
+function getDocument(id) { return state.documents.find((d) => d.id === id) || null; }
+function getTask(id) { return state.tasks.find((t) => t.id === id) || null; }
+
+function activeTasks() { return state.tasks.filter((t) => !t.archivedAt); }
+function isTaskActive(t) { return !t.archivedAt && t.status !== 'Done' && t.status !== 'Cancelled'; }
+
+function taskDueTone(t) {
+  if (!t.dueDate) return '';
+  if (isTaskActive(t) && isOverdue(t.dueDate)) return 'overdue';
+  if (isTaskActive(t) && isToday(t.dueDate)) return 'today';
+  return '';
+}
+
+function escapeAttr(str) {
+  return escapeHTML(str).replace(/`/g, '&#96;');
+}
+/* ------------------------------------------------------------------ */
+/* Data helpers / activity                                            */
+/* ------------------------------------------------------------------ */
+async function logActivity(entityType, entityId, action, message, detail = '') {
+  const entry = {
+    id: uid(),
+    entityType,
+    entityId: entityId || '',
+    action,
+    message,
+    detail,
+    timestamp: nowISO(),
+  };
+  await dbPut('activity', entry);
+  state.activity.push(entry);
+  return entry;
+}
+
+function activityIcon(type) {
+  const map = { task: '✓', followup: '↻', project: '◫', document: '▤', student: '◉', system: '⚙', recurring: '⟳' };
+  return map[type] || '•';
+}
+
+function relativeActivityTime(iso) {
+  return timeAgo(iso);
+}
+
+/* ------------------------------------------------------------------ */
+/* Dashboard                                                          */
+/* ------------------------------------------------------------------ */
+function renderBadges() {
+  const inboxCount = activeTasks().filter((t) => t.status === 'Inbox').length;
+  const activeCount = activeTasks().filter(isTaskActive).length;
+  const followupPending = state.followups.filter((f) => f.status === 'Waiting Response' || f.status === 'Follow-up Due' || (f.nextFollowUpDate && isOverdue(f.nextFollowUpDate) && f.status !== 'Completed' && f.status !== 'Cancelled')).length;
+  setBadge('badgeInbox', inboxCount);
+  setBadge('badgeTasks', activeCount);
+  const overdueFollowups = state.followups.filter((f) => f.nextFollowUpDate && isOverdue(f.nextFollowUpDate) && f.status !== 'Completed' && f.status !== 'Cancelled').length;
+  setBadge('badgeFollowups', followupPending, overdueFollowups > 0);
+  updateNotificationDot();
+}
+
+function renderDashboard() {
+  const tasks = activeTasks();
+  const today = todayISO();
+  const active = tasks.filter(isTaskActive);
+  const dueToday = active.filter((t) => t.dueDate === today);
+  const overdue = active.filter((t) => t.dueDate && isOverdue(t.dueDate));
+  const upcoming = active.filter((t) => t.dueDate && isWithinNextDays(t.dueDate, 7) && !isOverdue(t.dueDate));
+  const waiting = tasks.filter((t) => t.status === 'Waiting' && !t.archivedAt);
+  const completed = tasks.filter((t) => t.status === 'Done');
+  const pendingFollowups = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled');
+  const dueFollowups = pendingFollowups.filter((f) => f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate) || isWithinNextDays(f.nextFollowUpDate, 7)));
+
+  document.getElementById('statActive').textContent = active.length;
+  document.getElementById('statToday').textContent = dueToday.length;
+  document.getElementById('statOverdue').textContent = overdue.length;
+  document.getElementById('statFollowups').textContent = pendingFollowups.length;
+  document.getElementById('statWaiting').textContent = waiting.length;
+  document.getElementById('statCompleted').textContent = completed.length;
+  document.getElementById('dashOverdueCount').textContent = String(overdue.length);
+
+  const greeting = getGreeting();
+  const name = state.settings.profileName ? `, ${escapeHTML(state.settings.profileName)}` : '';
+  document.getElementById('dashboardGreeting').innerHTML = `${greeting}${name}. Here's what's on your plate.`;
+  document.getElementById('dashboardDatePill').textContent = formatDateLong(todayISO());
+
+  renderDashTaskList('dashTodayList', sortTasksForDashboard(dueToday), 'Nothing due today. You\'re all caught up.');
+  renderDashTaskList('dashOverdueList', sortTasksForDashboard(overdue), 'No overdue tasks. Nice work.');
+  renderDashTaskList('dashUpcomingList', sortTasksForDashboard(upcoming).slice(0, 8), 'No upcoming deadlines this week.');
+  renderDashTaskList('dashWaitingList', sortTasksForDashboard(waiting).slice(0, 8), 'Nothing is waiting on others.');
+  renderDashFollowups(dueFollowups);
+  renderDashActivity();
+  renderBadges();
+}
+
+function getGreeting() {
+  const h = new Date().getHours();
+  if (h < 12) return 'Good morning';
+  if (h < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function sortTasksForDashboard(list) {
+  return [...list].sort((a, b) => {
+    const ad = a.dueDate || '9999-12-31';
+    const bd = b.dueDate || '9999-12-31';
+    if (ad !== bd) return ad < bd ? -1 : 1;
+    return priorityRank(b.priority) - priorityRank(a.priority);
+  });
+}
+
+function priorityRank(p) {
+  return ({ Urgent: 4, High: 3, Medium: 2, Low: 1 })[p] || 0;
+}
+
+function renderDashTaskList(containerId, tasks, emptyText) {
+  const el = document.getElementById(containerId);
+  if (!tasks.length) {
+    el.innerHTML = `<div class="empty-state small"><p>${escapeHTML(emptyText)}</p></div>`;
+    return;
+  }
+  el.innerHTML = `<div class="dash-list">${tasks.map((t) => {
+    const proj = getProject(t.projectId);
+    const due = t.dueDate ? fmtDate(t.dueDate) : 'No due date';
+    const overdue = t.dueDate && isOverdue(t.dueDate) && isTaskActive(t);
+    const metaParts = [];
+    if (proj) metaParts.push(`<span>📁 ${escapeHTML(truncate(proj.name, 24))}</span>`);
+    metaParts.push(`<span class="${overdue ? 'meta-overdue' : ''}">📅 ${escapeHTML(due)}</span>`);
+    return `
+      <div class="dash-item" data-open-task="${t.id}">
+        <button class="dash-item-check ${t.status === 'Done' ? 'checked' : ''}" data-toggle-task="${t.id}" aria-label="Toggle complete">
+          ${t.status === 'Done' ? '<svg width="10" height="8" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m1 5 3 3 7-7"/></svg>' : ''}
+        </button>
+        <div class="dash-item-main">
+          <div class="dash-item-title ${t.status === 'Done' ? 'done' : ''}">${escapeHTML(t.title)}</div>
+          <div class="dash-item-meta">${metaParts.join('')}</div>
+        </div>
+        <div class="dash-item-side">
+          ${priorityPill(t.priority)}
+        </div>
+      </div>`;
+  }).join('')}</div>`;
+}
+
+function renderDashFollowups(list) {
+  const el = document.getElementById('dashFollowupList');
+  const items = [...list].sort((a, b) => (a.nextFollowUpDate || '9999-12-31').localeCompare(b.nextFollowUpDate || '9999-12-31')).slice(0, 6);
+  if (!items.length) {
+    el.innerHTML = '<div class="empty-state small"><p>No follow-ups due. All clear.</p></div>';
+    return;
+  }
+  el.innerHTML = `<div class="dash-list">${items.map((f) => {
+    const overdue = f.nextFollowUpDate && isOverdue(f.nextFollowUpDate) && f.status !== 'Completed' && f.status !== 'Cancelled';
+    return `
+      <div class="dash-item" data-open-followup="${f.id}">
+        <div class="dash-item-main">
+          <div class="dash-item-title">${escapeHTML(f.title || '(Untitled follow-up)')}</div>
+          <div class="dash-item-meta">
+            ${f.companyName ? `<span>🏢 ${escapeHTML(truncate(f.companyName, 28))}</span>` : ''}
+            <span class="${overdue ? 'meta-overdue' : ''}">📅 ${escapeHTML(f.nextFollowUpDate ? fmtDate(f.nextFollowUpDate) : 'No date')}</span>
+          </div>
+        </div>
+        <div class="dash-item-side">${statusPill(f.status)}</div>
+      </div>`;
+  }).join('')}</div>`;
+}
+
+function renderDashActivity() {
+  const el = document.getElementById('dashActivityList');
+  const items = [...state.activity].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || '')).slice(0, 8);
+  if (!items.length) {
+    el.innerHTML = '<div class="empty-state small"><p>Activity will appear here as you work.</p></div>';
+    return;
+  }
+  el.innerHTML = `<div class="dash-list">${items.map((a) => `
+    <div class="activity-item" style="padding:10px 0;">
+      <div class="activity-icon ${escapeHTML(a.entityType || 'system')}">${activityIcon(a.entityType)}</div>
+      <div class="activity-main">
+        <div class="activity-text">${escapeHTML(a.message || a.action)}</div>
+        <div class="activity-time">${escapeHTML(relativeActivityTime(a.timestamp))}</div>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Inbox                                                              */
+/* ------------------------------------------------------------------ */
+function renderInbox() {
+  const list = activeTasks().filter((t) => t.status === 'Inbox').sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  document.getElementById('inboxSubtitle').textContent = `${list.length} item${list.length === 1 ? '' : 's'}`;
+  const container = document.getElementById('inboxList');
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">📥</div>
+        <h3>Inbox is empty</h3>
+        <p>Capture ideas and tasks quickly. Use Quick Add from anywhere.</p>
+      </div>`;
+    return;
+  }
+  container.innerHTML = `<div class="dash-list" style="padding:8px 0;">${list.map((t) => `
+    <div class="list-row" style="align-items:center;">
+      <div style="display:flex;align-items:flex-start;gap:12px;flex:1;min-width:0;">
+        <button class="dash-item-check ${t.status === 'Done' ? 'checked' : ''}" data-toggle-task="${t.id}" aria-label="Toggle complete">
+          ${t.status === 'Done' ? '<svg width="10" height="8" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m1 5 3 3 7-7"/></svg>' : ''}
+        </button>
+        <div class="list-row-main">
+          <div class="list-row-title" style="cursor:pointer;" data-open-task="${t.id}">${escapeHTML(t.title)}</div>
+          <div class="list-row-meta">
+            <span>Captured ${escapeHTML(timeAgo(t.createdAt))}</span>
+            ${t.dueDate ? `<span>Due ${escapeHTML(fmtDate(t.dueDate))}</span>` : ''}
+            ${t.priority ? `<span>${escapeHTML(t.priority)} priority</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="list-row-actions">
+        <button class="btn-ghost btn-sm" data-promote-task="${t.id}">Organize</button>
+        <button class="btn-ghost btn-sm" data-open-task="${t.id}">Edit</button>
+        <button class="row-action-btn danger" data-delete-task="${t.id}" title="Delete">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
+        </button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+async function clearInboxDone() {
+  // "Clear completed" archives completed (Done) tasks so the workspace stays tidy.
+  const doneTasks = state.tasks.filter((t) => !t.archivedAt && t.status === 'Done');
+  if (!doneTasks.length) { showToast('No completed tasks to clear.', 'warning'); return; }
+  const ok = await confirmDialog({
+    title: 'Clear completed tasks',
+    message: `Archive ${doneTasks.length} completed task(s)? You can restore them later from Archive.`,
+    okText: 'Archive completed',
+    danger: false
+  });
+  if (!ok) return;
+  for (const t of doneTasks) {
+    t.archivedAt = nowISO();
+    t.updatedAt = nowISO();
+    await dbPut('tasks', t);
+  }
+  await logActivity('task', '', 'bulk_archive', `Archived ${doneTasks.length} completed task(s)`);
+  state.taskSelection.clear();
+  await loadAll();
+  renderAll();
+  showToast(`Archived ${doneTasks.length} completed task(s).`, 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Main content delegated actions                                     */
+/* ------------------------------------------------------------------ */
+function onMainContentClick(e) {
+  const toggleTask = e.target.closest('[data-toggle-task]');
+  if (toggleTask) {
+    e.preventDefault(); e.stopPropagation();
+    toggleTaskDone(toggleTask.getAttribute('data-toggle-task'));
+    return;
+  }
+  const openTask = e.target.closest('[data-open-task]');
+  if (openTask) {
+    e.preventDefault();
+    openTaskModal(openTask.getAttribute('data-open-task'));
+    return;
+  }
+  const editTask = e.target.closest('[data-edit-task]');
+  if (editTask) { openTaskModal(editTask.getAttribute('data-edit-task')); return; }
+  const deleteTask = e.target.closest('[data-delete-task]');
+  if (deleteTask) { deleteTaskById(deleteTask.getAttribute('data-delete-task')); return; }
+  const promoteTask = e.target.closest('[data-promote-task]');
+  if (promoteTask) { promoteInboxTask(promoteTask.getAttribute('data-promote-task')); return; }
+
+  const openFollowup = e.target.closest('[data-open-followup]');
+  if (openFollowup) { openFollowupModal(openFollowup.getAttribute('data-open-followup')); return; }
+  const editFollowup = e.target.closest('[data-edit-followup]');
+  if (editFollowup) { openFollowupModal(editFollowup.getAttribute('data-edit-followup')); return; }
+  const deleteFollowup = e.target.closest('[data-delete-followup]');
+  if (deleteFollowup) { deleteFollowupById(deleteFollowup.getAttribute('data-delete-followup')); return; }
+  const contactFollowup = e.target.closest('[data-contact-followup]');
+  if (contactFollowup) { quickContactFollowup(contactFollowup.getAttribute('data-contact-followup')); return; }
+
+  const openProject = e.target.closest('[data-open-project]');
+  if (openProject) { openProjectDetail(openProject.getAttribute('data-open-project')); return; }
+  const editProject = e.target.closest('[data-edit-project]');
+  if (editProject) { e.stopPropagation(); openProjectModal(editProject.getAttribute('data-edit-project')); return; }
+  const deleteProject = e.target.closest('[data-delete-project]');
+  if (deleteProject) { e.stopPropagation(); deleteProjectById(deleteProject.getAttribute('data-delete-project')); return; }
+
+  const openDoc = e.target.closest('[data-open-document]');
+  if (openDoc) { openDocumentModal(openDoc.getAttribute('data-open-document')); return; }
+  const deleteDoc = e.target.closest('[data-delete-document]');
+  if (deleteDoc) { deleteDocumentById(deleteDoc.getAttribute('data-delete-document')); return; }
+
+  const openStudent = e.target.closest('[data-open-student]');
+  if (openStudent) { openStudentDetail(openStudent.getAttribute('data-open-student')); return; }
+  const editStudent = e.target.closest('[data-edit-student]');
+  if (editStudent) { e.stopPropagation(); openStudentModal(editStudent.getAttribute('data-edit-student')); return; }
+  const deleteStudent = e.target.closest('[data-delete-student]');
+  if (deleteStudent) { e.stopPropagation(); deleteStudentById(deleteStudent.getAttribute('data-delete-student')); return; }
+
+  const editEvent = e.target.closest('[data-open-event]');
+  if (editEvent) { openEventModal(editEvent.getAttribute('data-open-event')); return; }
+
+  const editRecurring = e.target.closest('[data-edit-recurring]');
+  if (editRecurring) { openRecurringModal(editRecurring.getAttribute('data-edit-recurring')); return; }
+  const toggleRecurring = e.target.closest('[data-toggle-recurring]');
+  if (toggleRecurring) { toggleRecurringActive(toggleRecurring.getAttribute('data-toggle-recurring')); return; }
+  const deleteRecurring = e.target.closest('[data-delete-recurring]');
+  if (deleteRecurring) { deleteRecurringById(deleteRecurring.getAttribute('data-delete-recurring')); return; }
+  const runRecurring = e.target.closest('[data-run-recurring]');
+  if (runRecurring) { runRecurringNow(runRecurring.getAttribute('data-run-recurring')); return; }
+
+  const unarchive = e.target.closest('[data-unarchive-task]');
+  if (unarchive) { unarchiveTask(unarchive.getAttribute('data-unarchive-task')); return; }
+  const archiveDelete = e.target.closest('[data-delete-archived]');
+  if (archiveDelete) { deleteArchivedTask(archiveDelete.getAttribute('data-delete-archived')); return; }
+
+  const calCell = e.target.closest('[data-cal-date]');
+  if (calCell) {
+    state.calendar.selected = calCell.getAttribute('data-cal-date');
+    renderCalendar();
+    return;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Select options / settings helpers                                  */
+/* ------------------------------------------------------------------ */
+function getListSetting(key, fallback) {
+  const v = state.settings[key];
+  // An intentionally emptied list must stay empty; only fall back for missing/corrupt data.
+  return Array.isArray(v) ? v : [...fallback];
+}
+function getDocumentTypes() { return getListSetting('documentTypes', DEFAULT_DOCUMENT_TYPES); }
+function getDocumentStatuses() { return getListSetting('documentStatuses', DEFAULT_DOCUMENT_STATUSES); }
+function getFollowupTypes() { return getListSetting('followupTypes', DEFAULT_FOLLOWUP_TYPES); }
+function getFollowupStatuses() { return getListSetting('followupStatuses', DEFAULT_FOLLOWUP_STATUSES); }
+
+const OPTION_LIST_META = {
+  documentTypes:     { listId: 'documentTypeList',     label: 'Document type',   defaults: DEFAULT_DOCUMENT_TYPES,    store: 'documents', field: 'documentType' },
+  documentStatuses:  { listId: 'documentStatusList',  label: 'Document status',  defaults: DEFAULT_DOCUMENT_STATUSES, store: 'documents', field: 'status' },
+  followupTypes:     { listId: 'followupTypeList',    label: 'Follow-up type',   defaults: DEFAULT_FOLLOWUP_TYPES,    store: 'followups', field: 'communicationType' },
+  followupStatuses:  { listId: 'followupStatusList',  label: 'Follow-up status', defaults: DEFAULT_FOLLOWUP_STATUSES, store: 'followups', field: 'status' },
+};
+
+function unionValues(list, records, field) {
+  const used = records.map((r) => (r[field] || '').trim()).filter(Boolean);
+  return [...new Set([...list, ...used])];
+}
+
+function renderOptionList(key) {
+  const meta = OPTION_LIST_META[key];
+  const el = meta ? document.getElementById(meta.listId) : null;
+  if (!el) return;
+  const items = getListSetting(key, meta.defaults);
+  if (!items.length) {
+    el.innerHTML = '<p class="form-hint">No options yet. Add one below.</p>';
+    return;
+  }
+  el.innerHTML = items.map((name, index) => `
+    <div class="category-item">
+      <span class="category-count" style="width:22px;text-align:center;">${index + 1}</span>
+      <span class="category-name">${escapeHTML(name)}</span>
+      <div class="cat-actions">
+        <button class="row-action-btn" data-opt-edit="${key}" data-opt-index="${index}" title="Edit">✎</button>
+        <button class="row-action-btn danger" data-opt-del="${key}" data-opt-index="${index}" title="Delete">×</button>
+      </div>
+    </div>`).join('');
+  el.querySelectorAll('[data-opt-edit]').forEach((b) => b.addEventListener('click', () => editOptionItem(key, Number(b.getAttribute('data-opt-index')))));
+  el.querySelectorAll('[data-opt-del]').forEach((b) => b.addEventListener('click', () => deleteOptionItem(key, Number(b.getAttribute('data-opt-index')))));
+}
+
+async function persistOptionList(key, items) {
+  await saveSetting(key, items);
+  renderOptionList(key);
+  refreshSelectOptions();
+}
+
+async function addOptionItem(key, inputId) {
+  const meta = OPTION_LIST_META[key];
+  if (!meta) return;
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const name = input.value.trim();
+  if (!name) { showToast('A value is required.', 'error'); input.focus(); return; }
+  const items = getListSetting(key, meta.defaults);
+  if (items.some((x) => x.toLowerCase() === name.toLowerCase())) { showToast('Option already exists.', 'warning'); return; }
+  items.push(name);
+  input.value = '';
+  await persistOptionList(key, items);
+  showToast(`${meta.label} added.`, 'success');
+}
+
+async function editOptionItem(key, index) {
+  const meta = OPTION_LIST_META[key];
+  if (!meta) return;
+  const items = getListSetting(key, meta.defaults);
+  if (!items[index]) return;
+  const answer = prompt(`Edit ${meta.label}:`, items[index]);
+  if (answer === null) return;
+  const name = answer.trim();
+  if (!name) return;
+  if (items.some((x, i) => i !== index && x.toLowerCase() === name.toLowerCase())) { showToast('Option already exists.', 'warning'); return; }
+  const old = items[index];
+  items[index] = name;
+  await persistOptionList(key, items);
+  // Keep records that used the old value consistent with the renamed option.
+  let changed = 0;
+  for (const rec of state[meta.store].filter((r) => (r[meta.field] || '') === old)) {
+    rec[meta.field] = name;
+    await dbPut(meta.store, rec);
+    changed++;
+  }
+  if (changed) { await loadAll(); renderAll(); }
+}
+
+async function deleteOptionItem(key, index) {
+  const meta = OPTION_LIST_META[key];
+  if (!meta) return;
+  const items = getListSetting(key, meta.defaults);
+  if (!items[index]) return;
+  const removed = items[index];
+  const used = state[meta.store].filter((r) => (r[meta.field] || '') === removed).length;
+  const ok = await confirmDialog({
+    title: `Delete ${meta.label}`,
+    message: `Delete "${removed}"?${used ? ` ${used} existing record(s) still use this value and will keep it.` : ''}`,
+    okText: 'Delete',
+    danger: true,
+  });
+  if (!ok) return;
+  items.splice(index, 1);
+  await persistOptionList(key, items);
+  showToast(`${meta.label} deleted.`, 'success');
+}
+
+function refreshSelectOptions() {
+  const catOptions = '<option value="">No category</option>' + state.categories.map((c) => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('');
+  const catFilterOptions = '<option value="all">All categories</option>' + state.categories.map((c) => `<option value="${c.id}">${escapeHTML(c.name)}</option>`).join('');
+  const projOptions = '<option value="">No project</option>' + state.projects.filter(p => p.status !== 'Cancelled').map((p) => `<option value="${p.id}">${escapeHTML(p.name)}</option>`).join('');
+  const projFilterOptions = '<option value="all">All projects</option>' + state.projects.map((p) => `<option value="${p.id}">${escapeHTML(p.name)}</option>`).join('');
+  const studentOptions = '<option value="">None</option>' + state.students.map((s) => `<option value="${s.id}">${escapeHTML(s.name)}${s.internalCode ? ' (' + escapeHTML(s.internalCode) + ')' : ''}</option>`).join('');
+  const docOptions = '<option value="">None</option>' + state.documents.map((d) => `<option value="${d.id}">${escapeHTML(d.documentName)}</option>`).join('');
+  const taskOptions = '<option value="">None</option>' + activeTasks().filter(t => t.status !== 'Done' && t.status !== 'Cancelled').map((t) => `<option value="${t.id}">${escapeHTML(truncate(t.title, 60))}</option>`).join('');
+
+  const setHTML = (id, html) => { const el = document.getElementById(id); if (el) { const v = el.value; el.innerHTML = html; if (v && [...el.options].some(o=>o.value===v)) el.value = v; } };
+  setHTML('taskCategory', catOptions);
+  setHTML('taskFilterCategory', catFilterOptions);
+  setHTML('taskProject', projOptions);
+  setHTML('taskFilterProject', projFilterOptions);
+  setHTML('taskStudent', studentOptions);
+  setHTML('taskDocument', docOptions);
+  setHTML('followupRelatedTask', taskOptions);
+  setHTML('documentStudent', studentOptions);
+  setHTML('documentProject', projOptions);
+  setHTML('recurringCategory', catOptions);
+
+  // student stage filter
+  const stages = getStages();
+  const stageOptions = '<option value="all">All stages</option>' + stages.map((s) => `<option value="${escapeAttr(s)}">${escapeHTML(s)}</option>`).join('');
+  setHTML('studentFilterStage', stageOptions);
+  const stageSelect = document.getElementById('studentStage');
+  if (stageSelect) { const v = stageSelect.value; stageSelect.innerHTML = stages.map((s) => `<option value="${escapeAttr(s)}">${escapeHTML(s)}</option>`).join(''); if (v && stages.includes(v)) stageSelect.value = v; }
+
+  // company filter
+  const companies = [...new Set(state.students.map(s => (s.companyName || '').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const companyOptions = '<option value="all">All companies</option>' + companies.map((c) => `<option value="${escapeAttr(c)}">${escapeHTML(c)}</option>`).join('');
+  setHTML('studentFilterCompany', companyOptions);
+
+  // document/followup dynamic option lists (include values already used by records)
+  const docTypes = unionValues(getDocumentTypes(), state.documents, 'documentType');
+  const docStatuses = unionValues(getDocumentStatuses(), state.documents, 'status');
+  const fuTypes = unionValues(getFollowupTypes(), state.followups, 'communicationType');
+  const fuStatuses = unionValues(getFollowupStatuses(), state.followups, 'status');
+  const commTypes = unionValues(getFollowupTypes(), state.communications, 'communicationType');
+  const setSelectList = (id, items, {all=false, allLabel='All'}={}) => {
+    const el = document.getElementById(id); if (!el) return;
+    const v = el.value;
+    const opts = (all ? [`<option value="all">${escapeHTML(allLabel)}</option>`] : []) + items.map(x => `<option value="${escapeAttr(x)}">${escapeHTML(x)}</option>`).join('');
+    el.innerHTML = opts;
+    if (v && [...el.options].some(o=>o.value===v)) el.value = v;
+  };
+  setSelectList('documentType', docTypes);
+  setSelectList('documentStatus', docStatuses);
+  setSelectList('documentFilterType', docTypes, {all:true, allLabel:'All types'});
+  // preserve special "All statuses" default in HTML only for filter; rebuild with All
+  const docFilterStatus = document.getElementById('documentFilterStatus');
+  if (docFilterStatus) {
+    const v = docFilterStatus.value || 'all';
+    docFilterStatus.innerHTML = '<option value="all">All statuses</option>' + docStatuses.map(x=>`<option value="${escapeAttr(x)}">${escapeHTML(x)}</option>`).join('');
+    if ([...docFilterStatus.options].some(o=>o.value===v)) docFilterStatus.value = v;
+  }
+  setSelectList('followupType', fuTypes);
+  setSelectList('followupStatus', fuStatuses);
+  const commType = document.getElementById('commType');
+  if (commType) {
+    const v = commType.value;
+    commType.innerHTML = commTypes.map(x=>`<option value="${escapeAttr(x)}">${escapeHTML(x)}</option>`).join('');
+    if ([...commType.options].some(o=>o.value===v)) commType.value = v;
+  }
+  const fuFilterType = document.getElementById('followupFilterType');
+  if (fuFilterType) {
+    const v = fuFilterType.value || 'all';
+    fuFilterType.innerHTML = '<option value="all">All types</option>' + fuTypes.map(x=>`<option value="${escapeAttr(x)}">${escapeHTML(x)}</option>`).join('');
+    if ([...fuFilterType.options].some(o=>o.value===v)) fuFilterType.value = v;
+  }
+  const fuFilterStatus = document.getElementById('followupFilterStatus');
+  if (fuFilterStatus) {
+    const v = fuFilterStatus.value || 'active';
+    const base = ['<option value="all">All statuses</option>','<option value="active">Active (not completed)</option>'];
+    fuFilterStatus.innerHTML = base.concat(fuStatuses.map(x=>`<option value="${escapeAttr(x)}">${escapeHTML(x)}</option>`)).join('');
+    if ([...fuFilterStatus.options].some(o=>o.value===v)) fuFilterStatus.value = v;
+  }
+}
+
+function getStages() {
+  const s = state.settings.studentStages;
+  return Array.isArray(s) && s.length ? s : DEFAULT_STAGES;
+}
+
+function syncTaskFilterUI() {
+  document.getElementById('taskSearch').value = state.taskFilters.search || '';
+  document.getElementById('taskFilterStatus').value = state.taskFilters.status || 'active';
+  document.getElementById('taskFilterPriority').value = state.taskFilters.priority || 'all';
+  document.getElementById('taskFilterCategory').value = state.taskFilters.category || 'all';
+  document.getElementById('taskFilterProject').value = state.taskFilters.project || 'all';
+  document.getElementById('taskSort').value = state.taskFilters.sort || 'dueDate';
+}
+/* ------------------------------------------------------------------ */
+/* Tasks rendering                                                    */
+/* ------------------------------------------------------------------ */
+function renderTasks() {
+  syncTaskFilterUI();
+  renderBadges();
+  const container = document.getElementById('taskList');
+  let tasks = activeTasks();
+
+  // quick filter from dashboard
+  const quick = state.taskFilters._quick;
+  if (quick === 'today') tasks = tasks.filter((t) => isTaskActive(t) && isToday(t.dueDate));
+  else if (quick === 'overdue') tasks = tasks.filter((t) => isTaskActive(t) && t.dueDate && isOverdue(t.dueDate));
+
+  // search
+  const q = (state.taskFilters.search || '').trim().toLowerCase();
+  if (q) {
+    tasks = tasks.filter((t) => {
+      const hay = [t.title, t.description, t.notes, t.relatedPerson, t.tags, getProject(t.projectId)?.name, getCategory(t.categoryId)?.name].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+
+  // status
+  const statusFilter = state.taskFilters.status;
+  if (statusFilter === 'active') tasks = tasks.filter(isTaskActive);
+  else if (statusFilter && statusFilter !== 'all') tasks = tasks.filter((t) => t.status === statusFilter);
+
+  // priority
+  if (state.taskFilters.priority && state.taskFilters.priority !== 'all') {
+    tasks = tasks.filter((t) => t.priority === state.taskFilters.priority);
+  }
+  // category
+  if (state.taskFilters.category && state.taskFilters.category !== 'all') {
+    tasks = tasks.filter((t) => t.categoryId === state.taskFilters.category);
+  }
+  // project
+  if (state.taskFilters.project && state.taskFilters.project !== 'all') {
+    tasks = tasks.filter((t) => t.projectId === state.taskFilters.project);
+  }
+
+  // sort
+  tasks = sortTasks(tasks, state.taskFilters.sort);
+
+  // store last rendered ids for select all
+  state._lastRenderedTaskIds = tasks.map((t) => t.id);
+
+  if (!tasks.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">✅</div>
+        <h3>${q || statusFilter !== 'active' ? 'No matching tasks' : 'No tasks yet'}</h3>
+        <p>${q || statusFilter !== 'active' ? 'Try adjusting your filters or search.' : 'Create a task to start tracking your work.'}</p>
+        ${(q || statusFilter !== 'active') ? '' : '<button class="btn-primary" id="btnEmptyNewTask2">Create a task</button>'}
+      </div>`;
+    const btn = document.getElementById('btnEmptyNewTask2');
+    if (btn) btn.addEventListener('click', () => openTaskModal());
+  } else {
+    container.innerHTML = tasks.map((t) => taskRowHTML(t)).join('');
+  }
+
+  renderKanban();
+  updateBulkBar();
+  // reset quick filter once used for render (keep it sticky only while set; allow clearing)
+}
+
+function sortTasks(tasks, sort) {
+  const arr = [...tasks];
+  arr.sort((a, b) => {
+    if (sort === 'priority') {
+      const diff = priorityRank(b.priority) - priorityRank(a.priority);
+      if (diff !== 0) return diff;
+      return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+    }
+    if (sort === 'createdAt') {
+      return (b.createdAt || '').localeCompare(a.createdAt || '');
+    }
+    if (sort === 'title') {
+      return (a.title || '').localeCompare(b.title || '', undefined, { sensitivity: 'base' });
+    }
+    // dueDate default
+    const ad = a.dueDate || '9999-12-31';
+    const bd = b.dueDate || '9999-12-31';
+    if (ad !== bd) return ad < bd ? -1 : 1;
+    return priorityRank(b.priority) - priorityRank(a.priority);
+  });
+  return arr;
+}
+
+function taskRowHTML(t) {
+  const proj = getProject(t.projectId);
+  const cat = getCategory(t.categoryId);
+  const subs = state.subtasks.filter((s) => s.taskId === t.id);
+  const subDone = subs.filter((s) => s.isCompleted).length;
+  const overdue = t.dueDate && isOverdue(t.dueDate) && isTaskActive(t);
+  const today = t.dueDate && isToday(t.dueDate) && isTaskActive(t);
+  const dueClass = overdue ? 'overdue' : (today ? 'today' : '');
+  const dueLabel = t.dueDate ? (overdue ? `${fmtDate(t.dueDate)} (overdue)` : (today ? 'Today' : fmtDate(t.dueDate))) : '—';
+  const checked = state.taskSelection.has(t.id);
+  return `
+    <div class="task-row ${t.status === 'Done' ? 'completed' : ''}" data-task-row="${t.id}">
+      <div class="tl-col tl-check">
+        <label class="checkbox-wrap" title="Select">
+          <input type="checkbox" data-select-task="${t.id}" ${checked ? 'checked' : ''}>
+          <span class="checkbox-custom"></span>
+        </label>
+      </div>
+      <div class="tl-col task-title-cell">
+        <div class="task-title-text" data-open-task="${t.id}">${escapeHTML(t.title || '(Untitled)')}</div>
+        <div class="task-subline">
+          ${cat ? `<span><span style="width:7px;height:7px;border-radius:50%;background:${escapeAttr(cat.color)};display:inline-block;"></span>${escapeHTML(cat.name)}</span>` : ''}
+          ${subs.length ? `<span>☑ ${subDone}/${subs.length}</span>` : ''}
+          ${t.relatedPerson ? `<span>👤 ${escapeHTML(truncate(t.relatedPerson, 20))}</span>` : ''}
+        </div>
+        <div class="task-mobile-meta" style="display:none;gap:6px;flex-wrap:wrap;margin-top:8px;">
+          ${priorityPill(t.priority)}
+          ${statusPill(t.status)}
+          ${t.dueDate ? `<span class="pill ${overdue ? 'pill-red' : (today ? 'pill-amber' : 'pill-gray')}">${escapeHTML(dueLabel)}</span>` : ''}
+        </div>
+      </div>
+      <div class="tl-col task-project-cell" title="${escapeAttr(proj ? proj.name : '')}">${proj ? escapeHTML(proj.name) : '<span class="td-muted">—</span>'}</div>
+      <div class="tl-col task-priority-cell">${priorityPill(t.priority)}</div>
+      <div class="tl-col task-due-cell ${dueClass}">${escapeHTML(dueLabel)}</div>
+      <div class="tl-col task-status-cell">${statusPill(t.status)}</div>
+      <div class="tl-col task-actions-cell">
+        <button class="row-action-btn" data-toggle-task="${t.id}" title="${t.status === 'Done' ? 'Mark as not done' : 'Mark as done'}">
+          ${t.status === 'Done'
+            ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="m9 12 2 2 4-5"/></svg>'
+            : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 6 9 17l-5-5"/></svg>'}
+        </button>
+        <button class="row-action-btn" data-edit-task="${t.id}" title="Edit">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+        </button>
+        <button class="row-action-btn danger" data-delete-task="${t.id}" title="Delete">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
+        </button>
+      </div>
+    </div>`;
+}
+
+function onTaskViewToggle(e) {
+  const btn = e.target.closest('[data-view]');
+  if (!btn) return;
+  state.taskView = btn.dataset.view;
+  document.querySelectorAll('#taskViewToggle .view-toggle-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === state.taskView));
+  document.getElementById('taskListView').style.display = state.taskView === 'list' ? '' : 'none';
+  document.getElementById('taskKanbanView').style.display = state.taskView === 'kanban' ? '' : 'none';
+  if (state.taskView === 'kanban') renderKanban();
+}
+
+function renderKanban() {
+  if (state.taskView !== 'kanban' && document.getElementById('taskKanbanView').style.display === 'none') {
+    // still update counts cheaply? skip
+  }
+  const tasks = activeTasks().filter((t) => t.status !== 'Cancelled'); // show active columns
+  // apply same search/filters except status filter
+  const q = (state.taskFilters.search || '').trim().toLowerCase();
+  let filtered = tasks;
+  if (q) filtered = filtered.filter((t) => [t.title, t.description, t.notes, t.relatedPerson, t.tags].filter(Boolean).join(' ').toLowerCase().includes(q));
+  if (state.taskFilters.priority && state.taskFilters.priority !== 'all') filtered = filtered.filter((t) => t.priority === state.taskFilters.priority);
+  if (state.taskFilters.category && state.taskFilters.category !== 'all') filtered = filtered.filter((t) => t.categoryId === state.taskFilters.category);
+  if (state.taskFilters.project && state.taskFilters.project !== 'all') filtered = filtered.filter((t) => t.projectId === state.taskFilters.project);
+  if (state.taskFilters._quick === 'today') filtered = filtered.filter((t) => isTaskActive(t) && isToday(t.dueDate));
+  if (state.taskFilters._quick === 'overdue') filtered = filtered.filter((t) => isTaskActive(t) && t.dueDate && isOverdue(t.dueDate));
+
+  const cols = {
+    'Inbox': document.getElementById('kanbanInbox'),
+    'To Do': document.getElementById('kanbanToDo'),
+    'In Progress': document.getElementById('kanbanInProgress'),
+    'Waiting': document.getElementById('kanbanWaiting'),
+    'Done': document.getElementById('kanbanDone'),
+  };
+  const counts = { 'Inbox':0,'To Do':0,'In Progress':0,'Waiting':0,'Done':0 };
+  for (const k of Object.keys(cols)) cols[k].innerHTML = '';
+
+  for (const t of sortTasks(filtered, state.taskFilters.sort || 'dueDate')) {
+    if (!cols[t.status]) continue;
+    counts[t.status]++;
+    const proj = getProject(t.projectId);
+    const subs = state.subtasks.filter((s) => s.taskId === t.id);
+    const subDone = subs.filter((s) => s.isCompleted).length;
+    const overdue = t.dueDate && isOverdue(t.dueDate) && isTaskActive(t);
+    cols[t.status].insertAdjacentHTML('beforeend', `
+      <div class="kanban-card" data-open-task="${t.id}">
+        <div class="kanban-card-title">${escapeHTML(t.title || '(Untitled)')}</div>
+        <div class="kanban-card-meta">
+          ${priorityPill(t.priority)}
+          ${t.dueDate ? `<span class="pill ${overdue ? 'pill-red' : (isToday(t.dueDate) ? 'pill-amber' : 'pill-gray')}">${escapeHTML(isToday(t.dueDate) ? 'Today' : fmtDate(t.dueDate))}</span>` : ''}
+        </div>
+        <div class="kanban-card-footer">
+          ${proj ? `<span>📁 ${escapeHTML(truncate(proj.name, 20))}</span>` : ''}
+          ${subs.length ? `<span>☑ ${subDone}/${subs.length}</span>` : ''}
+        </div>
+        <div class="kanban-move" onclick="event.stopPropagation()">
+          <select data-kanban-move="${t.id}">
+            <option value="Inbox" ${t.status==='Inbox'?'selected':''}>Inbox</option>
+            <option value="To Do" ${t.status==='To Do'?'selected':''}>To Do</option>
+            <option value="In Progress" ${t.status==='In Progress'?'selected':''}>In Progress</option>
+            <option value="Waiting" ${t.status==='Waiting'?'selected':''}>Waiting</option>
+            <option value="Done" ${t.status==='Done'?'selected':''}>Done</option>
+          </select>
+        </div>
+      </div>`);
+  }
+  for (const [status, el] of Object.entries(cols)) {
+    if (!el.children.length) el.innerHTML = `<div class="kanban-empty">No tasks</div>`;
+  }
+  document.getElementById('kanbanCountInbox').textContent = counts['Inbox'];
+  document.getElementById('kanbanCountToDo').textContent = counts['To Do'];
+  document.getElementById('kanbanCountInProgress').textContent = counts['In Progress'];
+  document.getElementById('kanbanCountWaiting').textContent = counts['Waiting'];
+  document.getElementById('kanbanCountDone').textContent = counts['Done'];
+
+  // bind kanban move selects
+  document.querySelectorAll('[data-kanban-move]').forEach((sel) => {
+    sel.onchange = async (e) => {
+      e.stopPropagation();
+      await updateTaskStatus(sel.getAttribute('data-kanban-move'), sel.value);
+    };
+  });
+}
+/* ------------------------------------------------------------------ */
+/* Task selection / bulk                                              */
+/* ------------------------------------------------------------------ */
+function onTaskSelectAll(e) {
+  const checked = e.target.checked;
+  const ids = state._lastRenderedTaskIds || [];
+  if (checked) ids.forEach((id) => state.taskSelection.add(id));
+  else ids.forEach((id) => state.taskSelection.delete(id));
+  document.querySelectorAll('[data-select-task]').forEach((cb) => { cb.checked = checked; });
+  updateBulkBar();
+}
+
+function getSelectedTaskIds() {
+  return [...state.taskSelection];
+}
+
+function updateBulkBar() {
+  const bar = document.getElementById('taskBulkBar');
+  const count = state.taskSelection.size;
+  document.getElementById('taskBulkCount').textContent = String(count);
+  bar.classList.toggle('show', count > 0);
+  // sync select all
+  const ids = state._lastRenderedTaskIds || [];
+  const allChecked = ids.length > 0 && ids.every((id) => state.taskSelection.has(id));
+  const selAll = document.getElementById('taskSelectAll');
+  if (selAll) { selAll.checked = allChecked; selAll.indeterminate = count > 0 && !allChecked; }
+}
+
+function clearTaskSelection() {
+  state.taskSelection.clear();
+  document.querySelectorAll('[data-select-task]').forEach((cb) => { cb.checked = false; });
+  const selAll = document.getElementById('taskSelectAll');
+  if (selAll) { selAll.checked = false; selAll.indeterminate = false; }
+  updateBulkBar();
+}
+
+async function onBulkStatus(e) {
+  const status = e.target.value;
+  if (!status) return;
+  const ids = getSelectedTaskIds();
+  if (!ids.length) { e.target.value = ''; return; }
+  for (const id of ids) await updateTaskStatus(id, status, { silent: true });
+  await logActivity('task', '', 'bulk_status', `Updated ${ids.length} task(s) to ${status}`, status);
+  clearTaskSelection();
+  e.target.value = '';
+  await refreshAll();
+  showToast(`Updated ${ids.length} task(s).`, 'success');
+}
+
+async function onBulkArchive() {
+  const ids = getSelectedTaskIds();
+  if (!ids.length) return;
+  const ok = await confirmDialog({ title: 'Archive tasks', message: `Archive ${ids.length} selected task(s)? You can restore them from Archive later.`, okText: 'Archive', danger: false });
+  if (!ok) return;
+  for (const id of ids) {
+    const t = getTask(id);
+    if (!t) continue;
+    t.archivedAt = nowISO();
+    t.updatedAt = nowISO();
+    await dbPut('tasks', t);
+  }
+  await logActivity('task', '', 'bulk_archive', `Archived ${ids.length} task(s)`);
+  clearTaskSelection();
+  await refreshAll();
+  showToast(`${ids.length} task(s) archived.`, 'success');
+}
+
+async function onBulkDelete() {
+  const ids = getSelectedTaskIds();
+  if (!ids.length) return;
+  const ok = await confirmDialog({ title: 'Delete tasks', message: `Delete ${ids.length} selected task(s)? This also deletes their subtasks. This cannot be undone.`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  for (const id of ids) await deleteTaskById(id, true, { silent: true });
+  await logActivity('task', '', 'bulk_delete', `Deleted ${ids.length} task(s)`);
+  clearTaskSelection();
+  await refreshAll();
+  showToast(`${ids.length} task(s) deleted.`, 'success');
+}
+
+// delegated checkbox change for task selection
+document.addEventListener('change', (e) => {
+  const cb = e.target.closest('[data-select-task]');
+  if (cb) {
+    const id = cb.getAttribute('data-select-task');
+    if (cb.checked) state.taskSelection.add(id); else state.taskSelection.delete(id);
+    updateBulkBar();
+  }
+});
+/* ------------------------------------------------------------------ */
+/* Task CRUD                                                          */
+/* ------------------------------------------------------------------ */
+function resetTaskModal() {
+  document.getElementById('taskId').value = '';
+  document.getElementById('taskTitle').value = '';
+  document.getElementById('taskDescription').value = '';
+  document.getElementById('taskStatus').value = 'To Do';
+  document.getElementById('taskPriority').value = state.settings.defaultPriority || 'Medium';
+  document.getElementById('taskCategory').value = '';
+  document.getElementById('taskProject').value = '';
+  document.getElementById('taskStartDate').value = '';
+  document.getElementById('taskDueDate').value = '';
+  document.getElementById('taskReminder').value = '';
+  document.getElementById('taskRelatedPerson').value = '';
+  document.getElementById('taskStudent').value = '';
+  document.getElementById('taskDocument').value = '';
+  document.getElementById('taskTags').value = '';
+  document.getElementById('taskNotes').value = '';
+  document.getElementById('subtaskList').innerHTML = '';
+  document.getElementById('newSubtaskInput').value = '';
+  updateSubtaskProgressUI([]);
+  document.getElementById('btnDeleteTask').style.display = 'none';
+  document.getElementById('taskModalTitle').textContent = 'New task';
+  state._editingTaskSubtasks = [];
+}
+
+function openTaskModal(taskId = null) {
+  refreshSelectOptions();
+  resetTaskModal();
+  state._editingTaskSubtasks = [];
+  if (taskId) {
+    const t = getTask(taskId);
+    if (!t) { showToast('Task not found.', 'error'); return; }
+    document.getElementById('taskModalTitle').textContent = 'Edit task';
+    document.getElementById('taskId').value = t.id;
+    document.getElementById('taskTitle').value = t.title || '';
+    document.getElementById('taskDescription').value = t.description || '';
+    document.getElementById('taskStatus').value = t.status || 'To Do';
+    document.getElementById('taskPriority').value = t.priority || 'Medium';
+    document.getElementById('taskCategory').value = t.categoryId || '';
+    document.getElementById('taskProject').value = t.projectId || '';
+    document.getElementById('taskStartDate').value = t.startDate || '';
+    document.getElementById('taskDueDate').value = t.dueDate || '';
+    document.getElementById('taskReminder').value = toLocalInputValue(t.reminderDate);
+    document.getElementById('taskRelatedPerson').value = t.relatedPerson || '';
+    document.getElementById('taskStudent').value = t.studentId || '';
+    document.getElementById('taskDocument').value = t.documentId || '';
+    document.getElementById('taskTags').value = t.tags || '';
+    document.getElementById('taskNotes').value = t.notes || '';
+    document.getElementById('btnDeleteTask').style.display = '';
+    // load subtasks
+    state._editingTaskSubtasks = state.subtasks
+      .filter((s) => s.taskId === t.id)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map((s) => ({ ...s }));
+  } else {
+    document.getElementById('taskStatus').value = 'To Do';
+  }
+  renderSubtaskModalList();
+  openModal('taskModal');
+}
+
+function renderSubtaskModalList() {
+  const list = state._editingTaskSubtasks || [];
+  const container = document.getElementById('subtaskList');
+  if (!list.length) {
+    container.innerHTML = '<p class="form-hint" id="noSubtasksHint">No subtasks yet. Break this task into smaller steps.</p>';
+  } else {
+    container.innerHTML = list.map((s) => `
+      <div class="subtask-item ${s.isCompleted ? 'completed' : ''}" data-subtask-id="${s.id}">
+        <button class="subtask-check ${s.isCompleted ? 'checked' : ''}" data-subtask-toggle="${s.id}" aria-label="Toggle subtask">
+          ${s.isCompleted ? '<svg width="10" height="8" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m1 5 3 3 7-7"/></svg>' : ''}
+        </button>
+        <span class="subtask-title">${escapeHTML(s.title)}</span>
+        <div class="subtask-actions">
+          <button class="row-action-btn" data-subtask-up="${s.id}" title="Move up">↑</button>
+          <button class="row-action-btn" data-subtask-down="${s.id}" title="Move down">↓</button>
+          <button class="row-action-btn" data-subtask-edit="${s.id}" title="Edit">✎</button>
+          <button class="row-action-btn danger" data-subtask-delete="${s.id}" title="Delete">×</button>
+        </div>
+      </div>`).join('');
+  }
+  updateSubtaskProgressUI(list);
+}
+
+function updateSubtaskProgressUI(list) {
+  const total = list.length;
+  const done = list.filter((s) => s.isCompleted).length;
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  document.getElementById('subtaskProgressText').textContent = `${done} of ${total} completed`;
+  document.getElementById('subtaskPercent').textContent = `${pct}%`;
+  document.getElementById('subtaskProgressBar').style.width = `${pct}%`;
+}
+
+function addSubtaskFromModal() {
+  const input = document.getElementById('newSubtaskInput');
+  const title = input.value.trim();
+  if (!title) { input.focus(); return; }
+  const list = state._editingTaskSubtasks || [];
+  list.push({
+    id: uid(),
+    taskId: document.getElementById('taskId').value || '__draft__',
+    title,
+    isCompleted: false,
+    dueDate: '',
+    order: list.length,
+  });
+  state._editingTaskSubtasks = list;
+  input.value = '';
+  renderSubtaskModalList();
+  input.focus();
+}
+
+function onSubtaskListClick(e) {
+  const toggle = e.target.closest('[data-subtask-toggle]');
+  if (toggle) { toggleSubtask(toggle.getAttribute('data-subtask-toggle')); return; }
+  const del = e.target.closest('[data-subtask-delete]');
+  if (del) { deleteSubtask(del.getAttribute('data-subtask-delete')); return; }
+  const edit = e.target.closest('[data-subtask-edit]');
+  if (edit) { editSubtask(edit.getAttribute('data-subtask-edit')); return; }
+  const up = e.target.closest('[data-subtask-up]');
+  if (up) { moveSubtask(up.getAttribute('data-subtask-up'), -1); return; }
+  const down = e.target.closest('[data-subtask-down]');
+  if (down) { moveSubtask(down.getAttribute('data-subtask-down'), 1); return; }
+}
+
+function toggleSubtask(id) {
+  const list = state._editingTaskSubtasks || [];
+  const s = list.find((x) => x.id === id);
+  if (!s) return;
+  s.isCompleted = !s.isCompleted;
+  renderSubtaskModalList();
+}
+
+async function deleteSubtask(id) {
+  const list = state._editingTaskSubtasks || [];
+  state._editingTaskSubtasks = list.filter((x) => x.id !== id).map((s, i) => ({ ...s, order: i }));
+  renderSubtaskModalList();
+}
+
+function editSubtask(id) {
+  const list = state._editingTaskSubtasks || [];
+  const s = list.find((x) => x.id === id);
+  if (!s) return;
+  const next = prompt('Edit subtask:', s.title);
+  if (next === null) return;
+  const trimmed = next.trim();
+  if (!trimmed) return;
+  s.title = trimmed;
+  renderSubtaskModalList();
+}
+
+function moveSubtask(id, dir) {
+  const list = state._editingTaskSubtasks || [];
+  const idx = list.findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  const next = idx + dir;
+  if (next < 0 || next >= list.length) return;
+  const [item] = list.splice(idx, 1);
+  list.splice(next, 0, item);
+  state._editingTaskSubtasks = list.map((s, i) => ({ ...s, order: i }));
+  renderSubtaskModalList();
+}
+
+async function saveTask() {
+  const id = document.getElementById('taskId').value.trim();
+  const title = document.getElementById('taskTitle').value.trim();
+  if (!title) { showToast('Task title is required.', 'error'); document.getElementById('taskTitle').focus(); return; }
+  const existing = id ? getTask(id) : null;
+  const now = nowISO();
+  const status = document.getElementById('taskStatus').value;
+  const prevStatus = existing ? existing.status : null;
+  const task = {
+    id: id || uid(),
+    title,
+    description: document.getElementById('taskDescription').value.trim(),
+    categoryId: document.getElementById('taskCategory').value || '',
+    priority: document.getElementById('taskPriority').value || 'Medium',
+    status,
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+    startDate: document.getElementById('taskStartDate').value || '',
+    dueDate: document.getElementById('taskDueDate').value || '',
+    completedAt: status === 'Done' ? (existing && existing.completedAt ? existing.completedAt : now) : '',
+    projectId: document.getElementById('taskProject').value || '',
+    studentId: document.getElementById('taskStudent').value || '',
+    documentId: document.getElementById('taskDocument').value || '',
+    relatedPerson: document.getElementById('taskRelatedPerson').value.trim(),
+    notes: document.getElementById('taskNotes').value.trim(),
+    reminderDate: fromLocalInputValue(document.getElementById('taskReminder').value),
+    tags: document.getElementById('taskTags').value.trim(),
+    archivedAt: existing ? existing.archivedAt || '' : '',
+  };
+  if (status !== 'Done') task.completedAt = '';
+
+  await dbPut('tasks', task);
+
+  // subtasks
+  const draftSubs = (state._editingTaskSubtasks || []).map((s, i) => ({ ...s, taskId: task.id, order: i }));
+  const existingSubs = state.subtasks.filter((s) => s.taskId === task.id);
+  const draftIds = new Set(draftSubs.map((s) => s.id));
+  const toDelete = existingSubs.filter((s) => !draftIds.has(s.id)).map((s) => s.id);
+  if (toDelete.length) await dbBulkDelete('subtasks', toDelete);
+  if (draftSubs.length) await dbBulkPut('subtasks', draftSubs);
+
+  await loadAll();
+  await logActivity('task', task.id, existing ? 'updated' : 'created', existing ? `Updated task "${task.title}"` : `Created task "${task.title}"`, status);
+  if (existing && prevStatus !== status) {
+    await logActivity('task', task.id, 'status_changed', `Changed "${task.title}" status to ${status}`, `${prevStatus} → ${status}`);
+  }
+  if (!existing && status === 'Done') {
+    await logActivity('task', task.id, 'completed', `Completed task "${task.title}"`);
+  }
+
+  closeModal('taskModal');
+  renderAll();
+  showToast(existing ? 'Task updated.' : 'Task created.', 'success');
+}
+
+async function deleteTaskById(id, skipConfirm = false, opts = {}) {
+  const t = getTask(id);
+  if (!t) return false;
+  if (!skipConfirm) {
+    const ok = await confirmDialog({ title: 'Delete task', message: `Delete "${t.title}"? This will also delete its subtasks.`, okText: 'Delete', danger: true });
+    if (!ok) return false;
+  }
+  const subs = state.subtasks.filter((s) => s.taskId === id).map((s) => s.id);
+  if (subs.length) await dbBulkDelete('subtasks', subs);
+  await dbDelete('tasks', id);
+  state.taskSelection.delete(id);
+  if (!opts.silent) {
+    await logActivity('task', id, 'deleted', `Deleted task "${t.title}"`);
+    await loadAll();
+    renderAll();
+    showToast('Task deleted.', 'success');
+  }
+  return true;
+}
+
+async function deleteTaskFromModal() {
+  const id = document.getElementById('taskId').value;
+  if (!id) return;
+  const deleted = await deleteTaskById(id);
+  if (deleted) closeModal('taskModal');
+}
+
+async function toggleTaskDone(id) {
+  const t = getTask(id);
+  if (!t) return;
+  if (t.status === 'Done') {
+    await updateTaskStatus(id, 'To Do');
+  } else {
+    await updateTaskStatus(id, 'Done');
+  }
+}
+
+async function updateTaskStatus(id, status, opts = {}) {
+  const t = getTask(id);
+  if (!t) return;
+  const prev = t.status;
+  if (prev === status) return;
+  t.status = status;
+  t.updatedAt = nowISO();
+  if (status === 'Done') t.completedAt = t.completedAt || nowISO();
+  else if (prev === 'Done') t.completedAt = '';
+  await dbPut('tasks', t);
+  const idx = state.tasks.findIndex((x) => x.id === id);
+  if (idx >= 0) state.tasks[idx] = t;
+  if (!opts.silent) {
+    await logActivity('task', t.id, 'status_changed', `Changed "${t.title}" status to ${status}`, `${prev} → ${status}`);
+    if (status === 'Done') await logActivity('task', t.id, 'completed', `Completed task "${t.title}"`);
+    await loadAll();
+    renderAll();
+  }
+}
+
+async function promoteInboxTask(id) {
+  const t = getTask(id);
+  if (!t) return;
+  openTaskModal(id);
+  // suggest status
+  setTimeout(() => {
+    const statusEl = document.getElementById('taskStatus');
+    if (statusEl && statusEl.value === 'Inbox') statusEl.value = 'To Do';
+  }, 50);
+}
+/* ------------------------------------------------------------------ */
+/* Follow-ups                                                         */
+/* ------------------------------------------------------------------ */
+function renderFollowups() {
+  renderBadges();
+  const container = document.getElementById('followupList');
+  const today = todayISO();
+  let list = [...state.followups];
+  const q = (state.followupFilters.search || '').trim().toLowerCase();
+  if (q) {
+    list = list.filter((f) => [f.title, f.companyName, f.contactPerson, f.notes, f.status].filter(Boolean).join(' ').toLowerCase().includes(q));
+  }
+  const st = state.followupFilters.status;
+  if (st === 'active') list = list.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled');
+  else if (st && st !== 'all') list = list.filter((f) => f.status === st);
+  if (state.followupFilters.type && state.followupFilters.type !== 'all') list = list.filter((f) => f.communicationType === state.followupFilters.type);
+
+  // summary
+  const pending = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled');
+  const dueToday = pending.filter((f) => f.nextFollowUpDate === today);
+  const overdue = pending.filter((f) => f.nextFollowUpDate && isOverdue(f.nextFollowUpDate));
+  const upcoming = pending.filter((f) => f.nextFollowUpDate && isWithinNextDays(f.nextFollowUpDate, 7) && !isOverdue(f.nextFollowUpDate));
+  const waiting = pending.filter((f) => f.status === 'Waiting Response');
+  document.getElementById('fuDueToday').textContent = dueToday.length;
+  document.getElementById('fuOverdue').textContent = overdue.length;
+  document.getElementById('fuUpcoming').textContent = upcoming.length;
+  document.getElementById('fuWaiting').textContent = waiting.length;
+
+  list.sort((a, b) => {
+    const ad = a.nextFollowUpDate || '9999-12-31';
+    const bd = b.nextFollowUpDate || '9999-12-31';
+    if (ad !== bd) return ad < bd ? -1 : 1;
+    return (b.createdAt || '').localeCompare(a.createdAt || '');
+  });
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🔁</div>
+        <h3>No follow-ups found</h3>
+        <p>${q || st !== 'active' ? 'Try adjusting your filters.' : 'Track conversations with companies and partners so nothing is forgotten.'}</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((f) => {
+    const overdueFlag = f.nextFollowUpDate && isOverdue(f.nextFollowUpDate) && f.status !== 'Completed' && f.status !== 'Cancelled';
+    const commCount = state.communications.filter((c) => c.followupId === f.id).length;
+    return `
+      <div class="followup-item">
+        <div>
+          <div class="followup-title" data-open-followup="${f.id}">${escapeHTML(f.title || '(Untitled follow-up)')}</div>
+          <div class="followup-meta">
+            <span class="pill pill-slate">${escapeHTML(f.communicationType || 'Other')}</span>
+            ${statusPill(f.status)}
+            ${commCount ? `<span>${commCount} log${commCount===1?'':'s'}</span>` : ''}
+          </div>
+        </div>
+        <div>
+          <div class="followup-company">${escapeHTML(f.companyName || '—')}</div>
+          <div class="followup-person">${escapeHTML(f.contactPerson || '')}</div>
+        </div>
+        <div>
+          <span class="followup-date-label">Next follow-up</span>
+          <div class="followup-date ${overdueFlag ? 'overdue' : ''}">${f.nextFollowUpDate ? escapeHTML(fmtDate(f.nextFollowUpDate)) + (overdueFlag ? ' (overdue)' : '') : '—'}</div>
+        </div>
+        <div>
+          <span class="followup-date-label">Last contact</span>
+          <div class="followup-date">${f.lastContactDate ? escapeHTML(fmtDate(f.lastContactDate)) : '—'}</div>
+        </div>
+        <div class="followup-actions">
+          <button class="row-action-btn" data-contact-followup="${f.id}" title="Log contact now">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.15 12.81 19.79 19.79 0 0 1 1.11 4.14 2 2 0 0 1 3.09 2h3a2 2 0 0 1 2 1.72c.13 1 .37 1.98.72 2.92a2 2 0 0 1-.45 2.11L7.09 10a16 16 0 0 0 6.91 6.91l1.27-1.27a2 2 0 0 1 2.11-.45c.94.35 1.92.59 2.92.72A2 2 0 0 1 22 17.92Z"/></svg>
+          </button>
+          <button class="row-action-btn" data-edit-followup="${f.id}" title="Edit">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+          </button>
+          <button class="row-action-btn danger" data-delete-followup="${f.id}" title="Delete">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
+          </button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function resetFollowupModal() {
+  document.getElementById('followupId').value = '';
+  document.getElementById('followupTitle').value = '';
+  document.getElementById('followupCompany').value = '';
+  document.getElementById('followupContact').value = '';
+  document.getElementById('followupType').value = 'Email';
+  document.getElementById('followupStatus').value = 'Waiting Response';
+  document.getElementById('followupLastContact').value = '';
+  document.getElementById('followupNextDate').value = '';
+  document.getElementById('followupRelatedTask').value = '';
+  document.getElementById('followupNotes').value = '';
+  document.getElementById('commDate').value = todayISO();
+  document.getElementById('commType').value = 'Email';
+  document.getElementById('commNote').value = '';
+  document.getElementById('commHistoryList').innerHTML = '<p class="form-hint">No communication recorded yet.</p>';
+  document.getElementById('btnDeleteFollowup').style.display = 'none';
+  document.getElementById('followupModalTitle').textContent = 'New follow-up';
+}
+
+function openFollowupModal(id = null) {
+  refreshSelectOptions();
+  resetFollowupModal();
+  if (id) {
+    const f = state.followups.find((x) => x.id === id);
+    if (!f) { showToast('Follow-up not found.', 'error'); return; }
+    document.getElementById('followupModalTitle').textContent = 'Edit follow-up';
+    document.getElementById('followupId').value = f.id;
+    document.getElementById('followupTitle').value = f.title || '';
+    document.getElementById('followupCompany').value = f.companyName || '';
+    document.getElementById('followupContact').value = f.contactPerson || '';
+    document.getElementById('followupType').value = f.communicationType || 'Email';
+    document.getElementById('followupStatus').value = f.status || 'Waiting Response';
+    document.getElementById('followupLastContact').value = f.lastContactDate || '';
+    document.getElementById('followupNextDate').value = f.nextFollowUpDate || '';
+    document.getElementById('followupRelatedTask').value = f.relatedTaskId || '';
+    document.getElementById('followupNotes').value = f.notes || '';
+    document.getElementById('btnDeleteFollowup').style.display = '';
+    renderCommHistory(f.id);
+  }
+  openModal('followupModal');
+}
+
+function renderCommHistory(followupId) {
+  const list = state.communications.filter((c) => c.followupId === followupId).sort((a,b) => (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || ''));
+  const el = document.getElementById('commHistoryList');
+  if (!list.length) { el.innerHTML = '<p class="form-hint">No communication recorded yet.</p>'; return; }
+  el.innerHTML = list.map((c) => `
+    <div class="comm-item">
+      <div class="comm-item-header">
+        <span class="pill pill-slate">${escapeHTML(c.type || 'Other')}</span>
+        <span class="comm-date">${escapeHTML(c.date ? fmtDate(c.date) : (c.createdAt ? fmtDateTime(c.createdAt) : ''))}</span>
+      </div>
+      <div class="comm-note">${escapeHTML(c.note || '')}</div>
+    </div>`).join('');
+}
+
+async function saveFollowup() {
+  const id = document.getElementById('followupId').value.trim();
+  const title = document.getElementById('followupTitle').value.trim();
+  if (!title) { showToast('Follow-up title is required.', 'error'); document.getElementById('followupTitle').focus(); return; }
+  const existing = id ? state.followups.find((f) => f.id === id) : null;
+  const now = nowISO();
+  const f = {
+    id: id || uid(),
+    title,
+    companyName: document.getElementById('followupCompany').value.trim(),
+    contactPerson: document.getElementById('followupContact').value.trim(),
+    communicationType: document.getElementById('followupType').value,
+    lastContactDate: document.getElementById('followupLastContact').value || '',
+    nextFollowUpDate: document.getElementById('followupNextDate').value || '',
+    status: document.getElementById('followupStatus').value,
+    relatedTaskId: document.getElementById('followupRelatedTask').value || '',
+    notes: document.getElementById('followupNotes').value.trim(),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+  };
+  await dbPut('followups', f);
+  await logActivity('followup', f.id, existing ? 'updated' : 'created', existing ? `Updated follow-up "${f.title}"` : `Created follow-up "${f.title}"`);
+  await loadAll();
+  closeModal('followupModal');
+  renderAll();
+  showToast(existing ? 'Follow-up updated.' : 'Follow-up created.', 'success');
+}
+
+async function addCommLogFromModal() {
+  const followupId = document.getElementById('followupId').value.trim();
+  if (!followupId) { showToast('Save the follow-up first, then you can log communication history.', 'warning'); return; }
+  const note = document.getElementById('commNote').value.trim();
+  const date = document.getElementById('commDate').value || todayISO();
+  const type = document.getElementById('commType').value || 'Other';
+  if (!note) { showToast('Add a short note about the communication.', 'error'); return; }
+  const comm = { id: uid(), followupId, date, type, note, createdAt: nowISO() };
+  await dbPut('communications', comm);
+  // update follow-up last contact & optionally status
+  const f = state.followups.find((x) => x.id === followupId);
+  if (f) {
+    f.lastContactDate = date;
+    f.updatedAt = nowISO();
+    await dbPut('followups', f);
+  }
+  await logActivity('followup', followupId, 'communication', `Logged ${type.toLowerCase()} communication: "${f ? f.title : 'Follow-up'}"`, note);
+  await loadAll();
+  renderCommHistory(followupId);
+  document.getElementById('commNote').value = '';
+  document.getElementById('followupLastContact').value = date;
+  renderAll();
+  showToast('Communication logged.', 'success');
+}
+
+async function quickContactFollowup(id) {
+  const f = state.followups.find((x) => x.id === id);
+  if (!f) return;
+  const note = prompt(`Log communication for "${f.title}"\n\nWhat was discussed/sent? (leave empty to cancel)`, '');
+  if (note === null) return;
+  const trimmed = note.trim();
+  if (!trimmed) return;
+  const comm = { id: uid(), followupId: id, date: todayISO(), type: f.communicationType || 'Other', note: trimmed, createdAt: nowISO() };
+  await dbPut('communications', comm);
+  f.lastContactDate = todayISO();
+  f.updatedAt = nowISO();
+  await dbPut('followups', f);
+  await logActivity('followup', id, 'communication', `Logged communication for "${f.title}"`, trimmed);
+  await loadAll();
+  renderAll();
+  showToast('Communication logged.', 'success');
+}
+
+async function deleteFollowupById(id) {
+  const f = state.followups.find((x) => x.id === id);
+  if (!f) return;
+  const ok = await confirmDialog({ title: 'Delete follow-up', message: `Delete "${f.title}" and its communication history?`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  const comms = state.communications.filter((c) => c.followupId === id).map((c) => c.id);
+  if (comms.length) await dbBulkDelete('communications', comms);
+  await dbDelete('followups', id);
+  await logActivity('followup', id, 'deleted', `Deleted follow-up "${f.title}"`);
+  await loadAll();
+  renderAll();
+  showToast('Follow-up deleted.', 'success');
+}
+
+async function deleteFollowupFromModal() {
+  const id = document.getElementById('followupId').value;
+  if (!id) return;
+  const f = state.followups.find((x) => x.id === id);
+  if (!f) return;
+  const ok = await confirmDialog({ title: 'Delete follow-up', message: `Delete "${f.title}" and its communication history?`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  const comms = state.communications.filter((c) => c.followupId === id).map((c) => c.id);
+  if (comms.length) await dbBulkDelete('communications', comms);
+  await dbDelete('followups', id);
+  await logActivity('followup', id, 'deleted', `Deleted follow-up "${f.title}"`);
+  await loadAll();
+  closeModal('followupModal');
+  renderAll();
+  showToast('Follow-up deleted.', 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Projects                                                           */
+/* ------------------------------------------------------------------ */
+function renderProjects() {
+  const container = document.getElementById('projectList');
+  let list = [...state.projects];
+  const q = (state.projectFilters.search || '').trim().toLowerCase();
+  if (q) list = list.filter((p) => [p.name, p.description].filter(Boolean).join(' ').toLowerCase().includes(q));
+  const st = state.projectFilters.status;
+  if (st === 'active') list = list.filter((p) => p.status === 'Planning' || p.status === 'Active' || p.status === 'On Hold');
+  else if (st && st !== 'all') list = list.filter((p) => p.status === st);
+
+  list.sort((a, b) => {
+    const pr = priorityRank(b.priority) - priorityRank(a.priority);
+    if (pr !== 0) return pr;
+    return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+  });
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state" style="grid-column:1/-1;">
+        <div class="empty-icon">📁</div>
+        <h3>No projects found</h3>
+        <p>${q || st !== 'active' ? 'Try adjusting your filters.' : 'Create a project to organize related tasks and documents.'}</p>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = list.map((p) => {
+    const tasks = state.tasks.filter((t) => t.projectId === p.id && !t.archivedAt);
+    const done = tasks.filter((t) => t.status === 'Done').length;
+    const total = tasks.length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    const overdue = p.dueDate && isOverdue(p.dueDate) && p.status !== 'Completed' && p.status !== 'Cancelled';
+    return `
+      <div class="project-card" data-open-project="${p.id}">
+        <div class="project-card-top">
+          <div style="min-width:0;">
+            <div class="project-name">${escapeHTML(p.name)}</div>
+            <div class="project-desc">${escapeHTML(p.description || 'No description')}</div>
+          </div>
+          ${statusPill(p.status)}
+        </div>
+        <div class="project-meta">
+          ${priorityPill(p.priority)}
+          ${p.dueDate ? `<span class="${overdue ? 'meta-overdue' : ''}">📅 ${escapeHTML(fmtDate(p.dueDate))}${overdue ? ' (overdue)' : ''}</span>` : '<span>📅 No due date</span>'}
+        </div>
+        <div class="project-progress">
+          <div class="project-progress-header">
+            <span>Progress</span>
+            <strong>${pct}%</strong>
+          </div>
+          <div class="progress-bar"><div class="progress-bar-fill ${pct === 100 && total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
+        </div>
+        <div class="project-card-footer">
+          <span class="project-task-count">${done}/${total} tasks completed</span>
+          <div style="display:flex;gap:4px;">
+            <button class="row-action-btn" data-edit-project="${p.id}" title="Edit">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+            </button>
+            <button class="row-action-btn danger" data-delete-project="${p.id}" title="Delete">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function openProjectModal(id = null) {
+  document.getElementById('projectId').value = '';
+  document.getElementById('projectName').value = '';
+  document.getElementById('projectDescription').value = '';
+  document.getElementById('projectStatus').value = 'Planning';
+  document.getElementById('projectPriority').value = 'Medium';
+  document.getElementById('projectStartDate').value = '';
+  document.getElementById('projectDueDate').value = '';
+  document.getElementById('btnDeleteProject').style.display = 'none';
+  document.getElementById('projectModalTitle').textContent = 'New project';
+  if (id) {
+    const p = state.projects.find((x) => x.id === id);
+    if (!p) { showToast('Project not found.', 'error'); return; }
+    document.getElementById('projectModalTitle').textContent = 'Edit project';
+    document.getElementById('projectId').value = p.id;
+    document.getElementById('projectName').value = p.name || '';
+    document.getElementById('projectDescription').value = p.description || '';
+    document.getElementById('projectStatus').value = p.status || 'Planning';
+    document.getElementById('projectPriority').value = p.priority || 'Medium';
+    document.getElementById('projectStartDate').value = p.startDate || '';
+    document.getElementById('projectDueDate').value = p.dueDate || '';
+    document.getElementById('btnDeleteProject').style.display = '';
+  }
+  openModal('projectModal');
+}
+
+async function saveProject() {
+  const id = document.getElementById('projectId').value.trim();
+  const name = document.getElementById('projectName').value.trim();
+  if (!name) { showToast('Project name is required.', 'error'); document.getElementById('projectName').focus(); return; }
+  const existing = id ? state.projects.find((p) => p.id === id) : null;
+  const now = nowISO();
+  const p = {
+    id: id || uid(),
+    name,
+    description: document.getElementById('projectDescription').value.trim(),
+    status: document.getElementById('projectStatus').value,
+    startDate: document.getElementById('projectStartDate').value || '',
+    dueDate: document.getElementById('projectDueDate').value || '',
+    priority: document.getElementById('projectPriority').value || 'Medium',
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+    completedAt: document.getElementById('projectStatus').value === 'Completed' ? (existing && existing.completedAt ? existing.completedAt : now) : '',
+  };
+  await dbPut('projects', p);
+  await logActivity('project', p.id, existing ? 'updated' : 'created', existing ? `Updated project "${p.name}"` : `Created project "${p.name}"`);
+  await loadAll();
+  closeModal('projectModal');
+  renderAll();
+  showToast(existing ? 'Project updated.' : 'Project created.', 'success');
+}
+
+async function deleteProjectById(id) {
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  const taskCount = state.tasks.filter((t) => t.projectId === id && !t.archivedAt).length;
+  const docCount = state.documents.filter((d) => d.projectId === id).length;
+  const ok = await confirmDialog({ title: 'Delete project', message: `Delete "${p.name}"? Related tasks/documents will remain but will no longer be linked to this project.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  // unlink tasks/docs
+  const tasksToUpdate = state.tasks.filter((t) => t.projectId === id);
+  for (const t of tasksToUpdate) { t.projectId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  const docsToUpdate = state.documents.filter((d) => d.projectId === id);
+  for (const d of docsToUpdate) { d.projectId = ''; await dbPut('documents', d); }
+  await dbDelete('projects', id);
+  await logActivity('project', id, 'deleted', `Deleted project "${p.name}"`);
+  await loadAll();
+  renderAll();
+  showToast('Project deleted.', 'success');
+}
+
+async function deleteProjectFromModal() {
+  const id = document.getElementById('projectId').value;
+  if (!id) return;
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  const taskCount = state.tasks.filter((t) => t.projectId === id && !t.archivedAt).length;
+  const docCount = state.documents.filter((d) => d.projectId === id).length;
+  const ok = await confirmDialog({ title: 'Delete project', message: `Delete "${p.name}"? Related tasks/documents will remain but will no longer be linked to this project.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  const tasksToUpdate = state.tasks.filter((t) => t.projectId === id);
+  for (const t of tasksToUpdate) { t.projectId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  const docsToUpdate = state.documents.filter((d) => d.projectId === id);
+  for (const d of docsToUpdate) { d.projectId = ''; await dbPut('documents', d); }
+  await dbDelete('projects', id);
+  await logActivity('project', id, 'deleted', `Deleted project "${p.name}"`);
+  await loadAll();
+  closeModal('projectModal');
+  renderAll();
+  showToast('Project deleted.', 'success');
+}
+
+function openProjectDetail(id) {
+  const p = state.projects.find((x) => x.id === id);
+  if (!p) return;
+  const tasks = state.tasks.filter((t) => t.projectId === id && !t.archivedAt).sort((a,b) => (a.dueDate||'9999-12-31').localeCompare(b.dueDate||'9999-12-31'));
+  const docs = state.documents.filter((d) => d.projectId === id);
+  const done = tasks.filter((t) => t.status === 'Done').length;
+  const pct = tasks.length ? Math.round((done/tasks.length)*100) : 0;
+  document.getElementById('detailModalTitle').textContent = p.name;
+  document.getElementById('detailModalSubtitle').textContent = 'Project details';
+  document.getElementById('detailModalBody').innerHTML = `
+    <div class="detail-section">
+      <div class="detail-grid">
+        <div><span class="detail-field-label">Status</span><div class="detail-field-value">${statusPill(p.status)}</div></div>
+        <div><span class="detail-field-label">Priority</span><div class="detail-field-value">${priorityPill(p.priority)}</div></div>
+        <div><span class="detail-field-label">Start date</span><div class="detail-field-value">${p.startDate ? escapeHTML(fmtDate(p.startDate)) : '—'}</div></div>
+        <div><span class="detail-field-label">Due date</span><div class="detail-field-value">${p.dueDate ? escapeHTML(fmtDate(p.dueDate)) : '—'}</div></div>
+      </div>
+      ${p.description ? `<div style="margin-top:14px;"><span class="detail-field-label">Description</span><div class="detail-field-value" style="font-weight:400;white-space:pre-wrap;">${escapeHTML(p.description)}</div></div>` : ''}
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Progress</div>
+      <div class="project-progress-header"><span>${done}/${tasks.length} tasks completed</span><strong>${pct}%</strong></div>
+      <div class="progress-bar"><div class="progress-bar-fill ${pct===100&&tasks.length?'green':''}" style="width:${pct}%"></div></div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Tasks (${tasks.length})</div>
+      <div class="detail-list">
+        ${tasks.length ? tasks.map((t) => `
+          <div class="detail-list-item">
+            <span class="detail-list-item-title" data-open-task="${t.id}" data-close-detail="1">${escapeHTML(t.title)}</span>
+            <div style="display:flex;align-items:center;gap:8px;">${statusPill(t.status)}${t.dueDate?`<span class="task-due-cell ${taskDueTone(t)}" style="font-size:0.74rem;">${escapeHTML(fmtDate(t.dueDate))}</span>`:''}</div>
+          </div>`).join('') : '<div class="detail-list-empty">No tasks linked to this project.</div>'}
+      </div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Documents (${docs.length})</div>
+      <div class="detail-list">
+        ${docs.length ? docs.map((d) => `
+          <div class="detail-list-item">
+            <span class="detail-list-item-title" data-open-document="${d.id}" data-close-detail="1">${escapeHTML(d.documentName)}</span>
+            ${statusPill(d.status)}
+          </div>`).join('') : '<div class="detail-list-empty">No documents linked to this project.</div>'}
+      </div>
+    </div>`;
+  document.getElementById('detailModalFooter').innerHTML = `
+    <button class="btn-ghost danger-text" id="detailDeleteProject">Delete</button>
+    <div style="flex:1"></div>
+    <button class="btn-ghost" data-close-modal="detailModal">Close</button>
+    <button class="btn-secondary" id="detailEditProject">Edit project</button>
+    <button class="btn-primary" id="detailAddTaskForProject">Add task</button>`;
+  document.getElementById('detailEditProject').onclick = () => { closeModal('detailModal'); openProjectModal(id); };
+  document.getElementById('detailDeleteProject').onclick = async () => { closeModal('detailModal'); await deleteProjectById(id); };
+  document.getElementById('detailAddTaskForProject').onclick = () => { closeModal('detailModal'); openTaskModal(); setTimeout(() => { document.getElementById('taskProject').value = id; }, 50); };
+  // allow clicking items inside detail to close detail
+  document.getElementById('detailModalBody').querySelectorAll('[data-close-detail]').forEach((el) => {
+    el.addEventListener('click', () => closeModal('detailModal'));
+  });
+  openModal('detailModal');
+}
+/* ------------------------------------------------------------------ */
+/* Documents                                                          */
+/* ------------------------------------------------------------------ */
+function renderDocuments() {
+  const tbody = document.getElementById('documentTableBody');
+  let list = [...state.documents];
+  const q = (state.documentFilters.search || '').trim().toLowerCase();
+  if (q) {
+    list = list.filter((d) => {
+      const student = getStudent(d.studentId);
+      const hay = [d.documentName, d.documentType, d.companyName, d.notes, d.status, student?.name, student?.internalCode].filter(Boolean).join(' ').toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  if (state.documentFilters.status !== 'all') list = list.filter((d) => d.status === state.documentFilters.status);
+  if (state.documentFilters.type !== 'all') list = list.filter((d) => d.documentType === state.documentFilters.type);
+  list.sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'));
+
+  if (!list.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon">📄</div><h3>No documents found</h3><p>Track document requests and statuses here.</p></div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = list.map((d) => {
+    const student = getStudent(d.studentId);
+    const overdue = d.dueDate && isOverdue(d.dueDate) && d.status !== 'Completed' && d.status !== 'Received';
+    return `
+      <tr>
+        <td>
+          <span class="table-link" data-open-document="${d.id}">${escapeHTML(d.documentName || '(Untitled)')}</span>
+          ${d.fileUrl ? `<a class="td-sub" href="${escapeAttr(d.fileUrl)}" target="_blank" rel="noopener noreferrer" title="Open link">Open link ↗</a>` : ''}
+        </td>
+        <td class="td-muted">${escapeHTML(d.documentType || '—')}</td>
+        <td>${student ? `<span class="table-link" data-open-student="${student.id}">${escapeHTML(student.name)}</span>` : '<span class="td-muted">—</span>'}</td>
+        <td class="td-muted">${escapeHTML(d.companyName || '—')}</td>
+        <td>${statusPill(d.status || 'Not Requested')}</td>
+        <td class="${overdue ? 'danger-text' : 'td-muted'}">${d.dueDate ? escapeHTML(fmtDate(d.dueDate)) : '—'}${overdue ? ' <span style="font-size:0.72rem;">(overdue)</span>' : ''}</td>
+        <td class="td-actions">
+          <button class="row-action-btn" data-open-document="${d.id}" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg></button>
+          <button class="row-action-btn danger" data-delete-document="${d.id}" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg></button>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function resetDocumentModal() {
+  document.getElementById('documentId').value = '';
+  document.getElementById('documentName').value = '';
+  document.getElementById('documentType').value = '雇用契約書';
+  document.getElementById('documentStatus').value = 'Not Requested';
+  document.getElementById('documentStudent').value = '';
+  document.getElementById('documentProject').value = '';
+  document.getElementById('documentCompany').value = '';
+  document.getElementById('documentRequestDate').value = '';
+  document.getElementById('documentReceivedDate').value = '';
+  document.getElementById('documentDueDate').value = '';
+  document.getElementById('documentFileUrl').value = '';
+  document.getElementById('documentNotes').value = '';
+  document.getElementById('docChecklistList').innerHTML = '';
+  document.getElementById('newDocCheckInput').value = '';
+  document.getElementById('btnDeleteDocument').style.display = 'none';
+  document.getElementById('documentModalTitle').textContent = 'New document';
+  state._editingDocChecks = [];
+}
+
+function openDocumentModal(id = null) {
+  refreshSelectOptions();
+  resetDocumentModal();
+  if (id) {
+    const d = state.documents.find((x) => x.id === id);
+    if (!d) { showToast('Document not found.', 'error'); return; }
+    document.getElementById('documentModalTitle').textContent = 'Edit document';
+    document.getElementById('documentId').value = d.id;
+    document.getElementById('documentName').value = d.documentName || '';
+    document.getElementById('documentType').value = d.documentType || 'その他';
+    document.getElementById('documentStatus').value = d.status || 'Not Requested';
+    document.getElementById('documentStudent').value = d.studentId || '';
+    document.getElementById('documentProject').value = d.projectId || '';
+    document.getElementById('documentCompany').value = d.companyName || '';
+    document.getElementById('documentRequestDate').value = d.requestDate || '';
+    document.getElementById('documentReceivedDate').value = d.receivedDate || '';
+    document.getElementById('documentDueDate').value = d.dueDate || '';
+    document.getElementById('documentFileUrl').value = d.fileUrl || '';
+    document.getElementById('documentNotes').value = d.notes || '';
+    document.getElementById('btnDeleteDocument').style.display = '';
+    state._editingDocChecks = state.docChecklists.filter((c) => c.documentId === d.id).sort((a,b)=>(a.order??0)-(b.order??0)).map((c) => ({...c}));
+  }
+  renderDocChecklist();
+  openModal('documentModal');
+}
+
+function renderDocChecklist() {
+  const list = state._editingDocChecks || [];
+  const el = document.getElementById('docChecklistList');
+  if (!list.length) { el.innerHTML = '<p class="form-hint">No checklist items.</p>'; return; }
+  el.innerHTML = list.map((c) => `
+    <div class="subtask-item ${c.isCompleted ? 'completed' : ''}">
+      <button class="subtask-check ${c.isCompleted ? 'checked' : ''}" data-doccheck-toggle="${c.id}" aria-label="Toggle">
+        ${c.isCompleted ? '<svg width="10" height="8" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m1 5 3 3 7-7"/></svg>' : ''}
+      </button>
+      <span class="subtask-title">${escapeHTML(c.title)}</span>
+      <div class="subtask-actions">
+        <button class="row-action-btn danger" data-doccheck-delete="${c.id}" title="Delete">×</button>
+      </div>
+    </div>`).join('');
+}
+
+function addDocCheckFromModal() {
+  const input = document.getElementById('newDocCheckInput');
+  const title = input.value.trim();
+  if (!title) { input.focus(); return; }
+  const list = state._editingDocChecks || [];
+  list.push({ id: uid(), documentId: document.getElementById('documentId').value || '__draft__', title, isCompleted: false, order: list.length });
+  state._editingDocChecks = list;
+  input.value = '';
+  renderDocChecklist();
+  input.focus();
+}
+
+function onDocChecklistClick(e) {
+  const toggle = e.target.closest('[data-doccheck-toggle]');
+  if (toggle) {
+    const id = toggle.getAttribute('data-doccheck-toggle');
+    const item = (state._editingDocChecks || []).find((x) => x.id === id);
+    if (item) { item.isCompleted = !item.isCompleted; renderDocChecklist(); }
+    return;
+  }
+  const del = e.target.closest('[data-doccheck-delete]');
+  if (del) {
+    const id = del.getAttribute('data-doccheck-delete');
+    state._editingDocChecks = (state._editingDocChecks || []).filter((x) => x.id !== id).map((c, i) => ({ ...c, order: i }));
+    renderDocChecklist();
+  }
+}
+
+async function saveDocument() {
+  const id = document.getElementById('documentId').value.trim();
+  const name = document.getElementById('documentName').value.trim();
+  if (!name) { showToast('Document name is required.', 'error'); document.getElementById('documentName').focus(); return; }
+  const existing = id ? state.documents.find((d) => d.id === id) : null;
+  const now = nowISO();
+  const d = {
+    id: id || uid(),
+    documentName: name,
+    documentType: document.getElementById('documentType').value,
+    studentId: document.getElementById('documentStudent').value || '',
+    projectId: document.getElementById('documentProject').value || '',
+    companyName: document.getElementById('documentCompany').value.trim(),
+    status: document.getElementById('documentStatus').value,
+    requestDate: document.getElementById('documentRequestDate').value || '',
+    receivedDate: document.getElementById('documentReceivedDate').value || '',
+    dueDate: document.getElementById('documentDueDate').value || '',
+    fileUrl: document.getElementById('documentFileUrl').value.trim(),
+    notes: document.getElementById('documentNotes').value.trim(),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+  };
+  await dbPut('documents', d);
+  // checklist
+  const checks = (state._editingDocChecks || []).map((c, i) => ({ ...c, documentId: d.id, order: i }));
+  const existingChecks = state.docChecklists.filter((c) => c.documentId === d.id);
+  const keepIds = new Set(checks.map((c) => c.id));
+  const toDelete = existingChecks.filter((c) => !keepIds.has(c.id)).map((c) => c.id);
+  if (toDelete.length) await dbBulkDelete('doc_checklists', toDelete);
+  if (checks.length) await dbBulkPut('doc_checklists', checks);
+  await logActivity('document', d.id, existing ? 'updated' : 'created', existing ? `Updated document "${d.documentName}"` : `Created document "${d.documentName}"`, d.status);
+  if (existing && existing.status !== d.status) {
+    await logActivity('document', d.id, 'status_changed', `Document "${d.documentName}" status: ${d.status}`, `${existing.status} → ${d.status}`);
+  }
+  await loadAll();
+  closeModal('documentModal');
+  renderAll();
+  showToast(existing ? 'Document updated.' : 'Document created.', 'success');
+}
+
+async function deleteDocumentById(id) {
+  const d = state.documents.find((x) => x.id === id);
+  if (!d) return;
+  const ok = await confirmDialog({ title: 'Delete document', message: `Delete "${d.documentName}"?`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  const checks = state.docChecklists.filter((c) => c.documentId === id).map((c) => c.id);
+  if (checks.length) await dbBulkDelete('doc_checklists', checks);
+  const linkedTasks = state.tasks.filter((t) => t.documentId === id);
+  for (const t of linkedTasks) { t.documentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  await dbDelete('documents', id);
+  await logActivity('document', id, 'deleted', `Deleted document "${d.documentName}"`);
+  await loadAll();
+  renderAll();
+  showToast('Document deleted.', 'success');
+}
+
+async function deleteDocumentFromModal() {
+  const id = document.getElementById('documentId').value;
+  if (!id) return;
+  const d = state.documents.find((x) => x.id === id);
+  if (!d) return;
+  const ok = await confirmDialog({ title: 'Delete document', message: `Delete "${d.documentName}"?`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  const checks = state.docChecklists.filter((c) => c.documentId === id).map((c) => c.id);
+  if (checks.length) await dbBulkDelete('doc_checklists', checks);
+  const linkedTasks = state.tasks.filter((t) => t.documentId === id);
+  for (const t of linkedTasks) { t.documentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  await dbDelete('documents', id);
+  await logActivity('document', id, 'deleted', `Deleted document "${d.documentName}"`);
+  await loadAll();
+  closeModal('documentModal');
+  renderAll();
+  showToast('Document deleted.', 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Students                                                           */
+/* ------------------------------------------------------------------ */
+function renderStudents() {
+  const tbody = document.getElementById('studentTableBody');
+  let list = [...state.students];
+  const q = (state.studentFilters.search || '').trim().toLowerCase();
+  if (q) list = list.filter((s) => [s.name, s.internalCode, s.companyName, s.jobCategory, s.programType, s.currentStage, s.status].filter(Boolean).join(' ').toLowerCase().includes(q));
+  if (state.studentFilters.company !== 'all') list = list.filter((s) => (s.companyName || '') === state.studentFilters.company);
+  if (state.studentFilters.stage !== 'all') list = list.filter((s) => s.currentStage === state.studentFilters.stage);
+  if (state.studentFilters.status !== 'all') list = list.filter((s) => s.status === state.studentFilters.status);
+  list.sort((a,b) => (a.name||'').localeCompare(b.name||'', undefined, {sensitivity:'base'}));
+
+  // refresh company filter options dynamically
+  refreshSelectOptions();
+  // re-apply selected value after refresh
+  document.getElementById('studentFilterCompany').value = state.studentFilters.company || 'all';
+  document.getElementById('studentFilterStage').value = state.studentFilters.stage || 'all';
+  document.getElementById('studentFilterStatus').value = state.studentFilters.status || 'all';
+
+  if (!list.length) {
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon">🎓</div><h3>No students found</h3><p>Add a student to track their process.</p></div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = list.map((s) => `
+    <tr>
+      <td><span class="table-link" data-open-student="${s.id}">${escapeHTML(s.name)}</span></td>
+      <td class="td-muted">${escapeHTML(s.internalCode || '—')}</td>
+      <td class="td-muted">${escapeHTML(s.companyName || '—')}</td>
+      <td class="td-muted">${escapeHTML(s.programType || '—')}</td>
+      <td>${s.currentStage ? `<span class="pill pill-slate">${escapeHTML(s.currentStage)}</span>` : '<span class="td-muted">—</span>'}</td>
+      <td>${statusPill(s.status || 'Active')}</td>
+      <td class="td-actions">
+        <button class="row-action-btn" data-edit-student="${s.id}" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg></button>
+        <button class="row-action-btn danger" data-delete-student="${s.id}" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg></button>
+      </td>
+    </tr>`).join('');
+}
+
+function openStudentModal(id = null) {
+  refreshSelectOptions();
+  document.getElementById('studentId').value = '';
+  document.getElementById('studentName').value = '';
+  document.getElementById('studentCode').value = '';
+  document.getElementById('studentCompany').value = '';
+  document.getElementById('studentJob').value = '';
+  document.getElementById('studentProgram').value = '';
+  document.getElementById('studentStatus').value = 'Active';
+  document.getElementById('studentNotes').value = '';
+  document.getElementById('btnDeleteStudent').style.display = 'none';
+  document.getElementById('studentModalTitle').textContent = 'New student';
+  const stages = getStages();
+  document.getElementById('studentStage').innerHTML = stages.map((s) => `<option value="${escapeAttr(s)}">${escapeHTML(s)}</option>`).join('');
+  if (id) {
+    const s = state.students.find((x) => x.id === id);
+    if (!s) { showToast('Student not found.', 'error'); return; }
+    document.getElementById('studentModalTitle').textContent = 'Edit student';
+    document.getElementById('studentId').value = s.id;
+    document.getElementById('studentName').value = s.name || '';
+    document.getElementById('studentCode').value = s.internalCode || '';
+    document.getElementById('studentCompany').value = s.companyName || '';
+    document.getElementById('studentJob').value = s.jobCategory || '';
+    document.getElementById('studentProgram').value = s.programType || '';
+    document.getElementById('studentStatus').value = s.status || 'Active';
+    document.getElementById('studentStage').value = s.currentStage || stages[0] || '';
+    document.getElementById('studentNotes').value = s.notes || '';
+    document.getElementById('btnDeleteStudent').style.display = '';
+  }
+  openModal('studentModal');
+}
+
+async function saveStudent() {
+  const id = document.getElementById('studentId').value.trim();
+  const name = document.getElementById('studentName').value.trim();
+  if (!name) { showToast('Student name is required.', 'error'); document.getElementById('studentName').focus(); return; }
+  const existing = id ? state.students.find((s) => s.id === id) : null;
+  const now = nowISO();
+  const s = {
+    id: id || uid(),
+    name,
+    internalCode: document.getElementById('studentCode').value.trim(),
+    companyName: document.getElementById('studentCompany').value.trim(),
+    jobCategory: document.getElementById('studentJob').value.trim(),
+    programType: document.getElementById('studentProgram').value.trim(),
+    currentStage: document.getElementById('studentStage').value || '',
+    status: document.getElementById('studentStatus').value || 'Active',
+    notes: document.getElementById('studentNotes').value.trim(),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+  };
+  await dbPut('students', s);
+  await logActivity('student', s.id, existing ? 'updated' : 'created', existing ? `Updated student "${s.name}"` : `Added student "${s.name}"`);
+  await loadAll();
+  closeModal('studentModal');
+  renderAll();
+  showToast(existing ? 'Student updated.' : 'Student added.', 'success');
+}
+
+async function deleteStudentById(id) {
+  const s = state.students.find((x) => x.id === id);
+  if (!s) return;
+  const taskCount = state.tasks.filter((t) => t.studentId === id && !t.archivedAt).length;
+  const docCount = state.documents.filter((d) => d.studentId === id).length;
+  const ok = await confirmDialog({ title: 'Delete student', message: `Delete "${s.name}"? Linked tasks/documents will remain but will be unlinked.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  for (const t of state.tasks.filter((t) => t.studentId === id)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  for (const d of state.documents.filter((d) => d.studentId === id)) { d.studentId = ''; await dbPut('documents', d); }
+  await dbDelete('students', id);
+  await logActivity('student', id, 'deleted', `Deleted student "${s.name}"`);
+  await loadAll();
+  renderAll();
+  showToast('Student deleted.', 'success');
+}
+
+async function deleteStudentFromModal() {
+  const id = document.getElementById('studentId').value;
+  if (!id) return;
+  const st = state.students.find((x) => x.id === id);
+  if (!st) return;
+  const taskCount = state.tasks.filter((t) => t.studentId === id && !t.archivedAt).length;
+  const docCount = state.documents.filter((d) => d.studentId === id).length;
+  const ok = await confirmDialog({ title: 'Delete student', message: `Delete "${st.name}"? Linked tasks/documents will remain but will be unlinked.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  for (const t of state.tasks.filter((t) => t.studentId === id)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  for (const d of state.documents.filter((d) => d.studentId === id)) { d.studentId = ''; await dbPut('documents', d); }
+  await dbDelete('students', id);
+  await logActivity('student', id, 'deleted', `Deleted student "${st.name}"`);
+  await loadAll();
+  closeModal('studentModal');
+  renderAll();
+  showToast('Student deleted.', 'success');
+}
+
+function openStudentDetail(id) {
+  const s = state.students.find((x) => x.id === id);
+  if (!s) return;
+  const tasks = state.tasks.filter((t) => t.studentId === id && !t.archivedAt).sort((a,b)=>(a.dueDate||'9999-12-31').localeCompare(b.dueDate||'9999-12-31'));
+  const docs = state.documents.filter((d) => d.studentId === id);
+  document.getElementById('detailModalTitle').textContent = s.name;
+  document.getElementById('detailModalSubtitle').textContent = s.internalCode ? `Student • ${s.internalCode}` : 'Student details';
+  document.getElementById('detailModalBody').innerHTML = `
+    <div class="detail-section">
+      <div class="detail-grid">
+        <div><span class="detail-field-label">Company</span><div class="detail-field-value">${escapeHTML(s.companyName || '—')}</div></div>
+        <div><span class="detail-field-label">Status</span><div class="detail-field-value">${statusPill(s.status || 'Active')}</div></div>
+        <div><span class="detail-field-label">Program</span><div class="detail-field-value">${escapeHTML(s.programType || '—')}</div></div>
+        <div><span class="detail-field-label">Job category</span><div class="detail-field-value">${escapeHTML(s.jobCategory || '—')}</div></div>
+        <div style="grid-column:1/-1;"><span class="detail-field-label">Current stage</span><div class="detail-field-value">${s.currentStage ? `<span class="pill pill-blue">${escapeHTML(s.currentStage)}</span>` : '—'}</div></div>
+      </div>
+      ${s.notes ? `<div style="margin-top:14px;"><span class="detail-field-label">Notes</span><div class="detail-field-value" style="font-weight:400;white-space:pre-wrap;">${escapeHTML(s.notes)}</div></div>` : ''}
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Related tasks (${tasks.length})</div>
+      <div class="detail-list">
+        ${tasks.length ? tasks.map((t) => `
+          <div class="detail-list-item">
+            <span class="detail-list-item-title" data-open-task="${t.id}" data-close-detail="1">${escapeHTML(t.title)}</span>
+            <div style="display:flex;gap:8px;align-items:center;">${statusPill(t.status)}${t.dueDate?`<span style="font-size:0.72rem;color:var(--text-muted);">${escapeHTML(fmtDate(t.dueDate))}</span>`:''}</div>
+          </div>`).join('') : '<div class="detail-list-empty">No tasks linked to this student.</div>'}
+      </div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-section-title">Documents (${docs.length})</div>
+      <div class="detail-list">
+        ${docs.length ? docs.map((d) => `
+          <div class="detail-list-item">
+            <span class="detail-list-item-title" data-open-document="${d.id}" data-close-detail="1">${escapeHTML(d.documentName)}</span>
+            ${statusPill(d.status)}
+          </div>`).join('') : '<div class="detail-list-empty">No documents linked to this student.</div>'}
+      </div>
+    </div>`;
+  document.getElementById('detailModalFooter').innerHTML = `
+    <button class="btn-ghost danger-text" id="detailDeleteStudent">Delete</button>
+    <div style="flex:1"></div>
+    <button class="btn-ghost" data-close-modal="detailModal">Close</button>
+    <button class="btn-secondary" id="detailEditStudent">Edit student</button>
+    <button class="btn-primary" id="detailAddTaskForStudent">Add task</button>`;
+  document.getElementById('detailEditStudent').onclick = () => { closeModal('detailModal'); openStudentModal(id); };
+  document.getElementById('detailDeleteStudent').onclick = async () => { closeModal('detailModal'); await deleteStudentById(id); };
+  document.getElementById('detailAddTaskForStudent').onclick = () => { closeModal('detailModal'); openTaskModal(); setTimeout(() => { document.getElementById('taskStudent').value = id; const st = getStudent(id); if (st && st.companyName) document.getElementById('taskRelatedPerson').value = st.companyName; }, 50); };
+  document.getElementById('detailModalBody').querySelectorAll('[data-close-detail]').forEach((el) => el.addEventListener('click', () => closeModal('detailModal')));
+  openModal('detailModal');
+}
+/* ------------------------------------------------------------------ */
+/* Quick Add                                                          */
+/* ------------------------------------------------------------------ */
+function openQuickAdd() {
+  document.getElementById('qaTitle').value = '';
+  document.getElementById('qaDueDate').value = '';
+  document.getElementById('qaPriority').value = state.settings.defaultPriority || 'Medium';
+  openModal('quickAddModal');
+}
+
+async function saveQuickAdd() {
+  const title = document.getElementById('qaTitle').value.trim();
+  if (!title) { showToast('Task title is required.', 'error'); document.getElementById('qaTitle').focus(); return; }
+  const now = nowISO();
+  const task = {
+    id: uid(),
+    title,
+    description: '',
+    categoryId: '',
+    priority: document.getElementById('qaPriority').value || state.settings.defaultPriority || 'Medium',
+    status: 'Inbox',
+    createdAt: now,
+    updatedAt: now,
+    startDate: '',
+    dueDate: document.getElementById('qaDueDate').value || '',
+    completedAt: '',
+    projectId: '',
+    studentId: '',
+    documentId: '',
+    relatedPerson: '',
+    notes: '',
+    reminderDate: '',
+    tags: '',
+    archivedAt: '',
+  };
+  await dbPut('tasks', task);
+  await logActivity('task', task.id, 'created', `Captured task "${task.title}"`, 'Quick add');
+  await loadAll();
+  closeModal('quickAddModal');
+  renderAll();
+  showToast('Task added to Inbox.', 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Calendar                                                           */
+/* ------------------------------------------------------------------ */
+function shiftCalendar(dir) {
+  if (state.calendar.view === 'day') {
+    const d = addDays(state.calendar.selected, dir);
+    state.calendar.selected = toISODate(d);
+    state.calendar.year = d.getFullYear();
+    state.calendar.month = d.getMonth();
+  } else if (state.calendar.view === 'week') {
+    const d = addDays(state.calendar.selected, dir * 7);
+    state.calendar.selected = toISODate(d);
+    state.calendar.year = d.getFullYear();
+    state.calendar.month = d.getMonth();
+  } else {
+    let m = state.calendar.month + dir;
+    let y = state.calendar.year;
+    if (m < 0) { m = 11; y -= 1; }
+    if (m > 11) { m = 0; y += 1; }
+    state.calendar.month = m;
+    state.calendar.year = y;
+  }
+  renderCalendar();
+}
+
+function getCalendarItems(year = state.calendar.year) {
+  const items = [];
+  for (const t of activeTasks()) {
+    if (t.dueDate) items.push({ type: 'task', date: t.dueDate, title: t.title, id: t.id, status: t.status, meta: t.status });
+    if (t.startDate && t.startDate !== t.dueDate) items.push({ type: 'task', date: t.startDate, title: `Start: ${t.title}`, id: t.id, status: t.status, meta: 'Start date' });
+  }
+  for (const f of state.followups) {
+    if (f.nextFollowUpDate && f.status !== 'Completed' && f.status !== 'Cancelled') {
+      items.push({ type: 'followup', date: f.nextFollowUpDate, title: f.title, id: f.id, status: f.status, meta: f.companyName || 'Follow-up' });
+    }
+  }
+  for (const p of state.projects) {
+    if (p.dueDate && p.status !== 'Completed' && p.status !== 'Cancelled') {
+      items.push({ type: 'project', date: p.dueDate, title: `${p.name} due`, id: p.id, status: p.status, meta: 'Project deadline' });
+    }
+  }
+  for (const ev of state.events) {
+    if (ev.date) items.push({ type: 'event', date: ev.date, endDate: ev.endDate || '', title: ev.title, id: ev.id, time: ev.time || '', meta: ev.description || 'Event' });
+  }
+  // recurring (next occurrence as a marker)
+  for (const r of state.recurring) {
+    if (r.isActive && r.nextOccurrence) items.push({ type: 'event', date: r.nextOccurrence, title: `↻ ${r.title}`, id: r.id, meta: 'Recurring next', recurring: true });
+  }
+  // public holidays (read-only, optional, cached locally)
+  const y = Number(year);
+  const years = new Set([y]);
+  if (y === Number(state.calendar.year)) {
+    if (state.calendar.month === 0) years.add(y - 1);
+    if (state.calendar.month === 11) years.add(y + 1);
+  }
+  const selY = Number(String(state.calendar.selected || '').slice(0, 4));
+  if (selY) years.add(selY);
+  for (const yy of years) items.push(...getHolidayItemsForYear(yy));
+  return items;
+}
+
+function renderCalendar() {
+  const { year, month, view, selected } = state.calendar;
+  // offline-first: fetch & cache holidays only when missing; render will refresh if fetched
+  const selYear = Number(String(selected || '').slice(0, 4)) || year;
+  ensureHolidaysForYear(year);
+  ensureHolidaysForYear(selYear);
+  if (month === 0) ensureHolidaysForYear(year - 1);
+  if (month === 11) ensureHolidaysForYear(year + 1);
+  const items = getCalendarItems(year);
+  const label = document.getElementById('calMonthLabel');
+  document.querySelectorAll('[data-calview]').forEach((b) => b.classList.toggle('active', b.dataset.calview === view));
+
+  const monthGrid = document.getElementById('calendarGrid');
+  const weekdays = document.querySelector('.calendar-weekdays');
+  const weekView = document.getElementById('calendarWeekView');
+  const dayView = document.getElementById('calendarDayView');
+  monthGrid.style.display = view === 'month' ? '' : 'none';
+  weekdays.style.display = view === 'month' ? '' : 'none';
+  weekView.style.display = view === 'week' ? '' : 'none';
+  dayView.style.display = view === 'day' ? '' : 'none';
+
+  if (view === 'month') {
+    label.textContent = monthLabel(year, month);
+    const cells = getMonthMatrix(year, month);
+    monthGrid.innerHTML = cells.map((cell) => {
+      const dateStr = toISODate(cell.date);
+      const dayItems = items.filter((it) => isItemOnDate(it, dateStr));
+      const max = 3;
+      const shown = dayItems.slice(0, max);
+      const more = dayItems.length - shown.length;
+      const holidayName = getHolidayName(dateStr);
+      return `
+        <div class="cal-cell ${cell.inMonth ? '' : 'outside'} ${isToday(dateStr) ? 'today' : ''} ${selected === dateStr ? 'selected' : ''} ${holidayName ? 'is-holiday' : ''}" data-cal-date="${dateStr}">
+          <div class="cal-day-num">${cell.date.getDate()}</div>
+          ${holidayName ? `<div class="cal-holiday-name" title="${escapeAttr(holidayName)}">${escapeHTML(truncate(holidayName, 18))}</div>` : ''}
+          <div class="cal-events">
+            ${shown.map((it) => `<div class="cal-event-pill ${it.type}" title="${escapeAttr(it.title)}">${escapeHTML(truncate(it.title, 22))}</div>`).join('')}
+            ${more > 0 ? `<div class="cal-more">+${more} more</div>` : ''}
+          </div>
+        </div>`;
+    }).join('');
+  } else if (view === 'week') {
+    const start = parseDateInput(selected) || new Date();
+    const days = getWeekDates(start);
+    label.textContent = `${formatDate(toISODate(days[0]), state.settings.dateFormat)} – ${formatDate(toISODate(days[6]), state.settings.dateFormat)}`;
+    weekView.innerHTML = days.map((d) => {
+      const dateStr = toISODate(d);
+      const dayItems = items.filter((it) => isItemOnDate(it, dateStr));
+      return `
+        <div class="week-row ${selected === dateStr ? 'selected' : ''}" data-cal-date="${dateStr}" style="cursor:pointer;${selected===dateStr?'border-color:var(--primary);box-shadow:0 0 0 1px var(--primary);':''}">
+          <div class="week-row-header">
+            <div>
+              <div class="week-row-day">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]}${isToday(dateStr) ? ' <span class="pill pill-blue">Today</span>' : ''}</div>
+              <div class="week-row-date">${escapeHTML(formatDateLong(dateStr))}</div>
+            </div>
+            <span class="pill pill-gray">${dayItems.length}</span>
+          </div>
+          <div class="week-row-events">
+            ${dayItems.length ? dayItems.map((it) => agendaItemHTML(it)).join('') : '<div class="form-hint">No items</div>'}
+          </div>
+        </div>`;
+    }).join('');
+  } else {
+    const d = parseDateInput(selected) || new Date();
+    const dateStr = toISODate(d);
+    label.textContent = formatDateLong(dateStr);
+    const dayItems = items.filter((it) => isItemOnDate(it, dateStr)).sort((a,b)=> (a.time||'').localeCompare(b.time||''));
+    dayView.innerHTML = dayItems.length ? dayItems.map((it) => `
+      <div class="week-row">
+        ${agendaItemHTML(it)}
+      </div>`).join('') : `<div class="empty-state small"><div class="empty-icon">📅</div><h3>No items for this day</h3><p>Add an event or set a task due date.</p></div>`;
+  }
+
+  renderCalendarAgenda(selected, items);
+}
+
+function isItemOnDate(it, dateStr) {
+  if (it.date === dateStr) return true;
+  if (it.type === 'event' && it.endDate && it.date && it.endDate >= dateStr && it.date <= dateStr) return true;
+  return false;
+}
+
+function agendaItemHTML(it) {
+  const label = { task: 'Task', followup: 'Follow-up', project: 'Project', event: 'Event', holiday: 'Holiday' }[it.type] || 'Item';
+  const action = it.type === 'task' ? `data-open-task="${it.id}"` : it.type === 'followup' ? `data-open-followup="${it.id}"` : it.type === 'project' ? `data-open-project="${it.id}"` : it.type === 'event' ? (it.recurring ? `data-edit-recurring="${it.id}"` : `data-open-event="${it.id}"`) : '';
+  return `
+    <div class="agenda-item">
+      <span class="agenda-dot ${it.type}"></span>
+      <div style="flex:1;min-width:0;">
+        <div class="agenda-title" ${action} style="${action ? 'cursor:pointer;' : ''}">${escapeHTML(it.title)}</div>
+        <div class="agenda-meta">${escapeHTML(label)}${it.meta && it.meta !== label ? ' · ' + escapeHTML(truncate(String(it.meta), 40)) : ''}</div>
+      </div>
+      ${it.time ? `<span class="agenda-time">${escapeHTML(it.time)}</span>` : ''}
+    </div>`;
+}
+
+function renderCalendarAgenda(dateStr, items) {
+  const label = document.getElementById('calSelectedLabel');
+  const sub = document.getElementById('calSelectedSub');
+  const el = document.getElementById('calDayAgenda');
+  const d = parseDateInput(dateStr) || new Date();
+  const iso = toISODate(d);
+  const holidayName = getHolidayName(iso);
+  label.textContent = formatDateLong(iso);
+  sub.textContent = (isToday(dateStr) ? 'Today' : relativeDueLabel(dateStr)) + (holidayName ? ` · ${holidayName}` : '');
+  const dayItems = (items || getCalendarItems()).filter((it) => isItemOnDate(it, dateStr));
+  if (!dayItems.length) {
+    el.innerHTML = `<div class="empty-state small"><p>No agenda for this day.</p><button class="btn-secondary btn-sm" id="calAddOnDay" style="margin-top:10px;">Add event</button></div>`;
+    const btn = document.getElementById('calAddOnDay');
+    if (btn) btn.addEventListener('click', () => openEventModal(null, dateStr));
+    return;
+  }
+  el.innerHTML = `<div class="dash-list">${dayItems.map((it) => agendaItemHTML(it)).join('')}</div>
+    <div style="margin-top:14px;"><button class="btn-ghost btn-sm" id="calAddOnDay">+ Add event</button></div>`;
+  const btn = document.getElementById('calAddOnDay');
+  if (btn) btn.addEventListener('click', () => openEventModal(null, dateStr));
+}
+
+function openEventModal(id = null, presetDate = null) {
+  document.getElementById('eventId').value = '';
+  document.getElementById('eventTitle').value = '';
+  document.getElementById('eventDate').value = presetDate || state.calendar.selected || todayISO();
+  document.getElementById('eventTime').value = '';
+  document.getElementById('eventEndDate').value = '';
+  document.getElementById('eventDescription').value = '';
+  document.getElementById('eventReminder').value = '';
+  document.getElementById('btnDeleteEvent').style.display = 'none';
+  document.getElementById('eventModalTitle').textContent = 'New event';
+  if (id) {
+    const ev = state.events.find((x) => x.id === id);
+    if (!ev) { showToast('Event not found.', 'error'); return; }
+    document.getElementById('eventModalTitle').textContent = 'Edit event';
+    document.getElementById('eventId').value = ev.id;
+    document.getElementById('eventTitle').value = ev.title || '';
+    document.getElementById('eventDate').value = ev.date || '';
+    document.getElementById('eventTime').value = ev.time || '';
+    document.getElementById('eventEndDate').value = ev.endDate || '';
+    document.getElementById('eventDescription').value = ev.description || '';
+    document.getElementById('eventReminder').value = toLocalInputValue(ev.reminderDate);
+    document.getElementById('btnDeleteEvent').style.display = '';
+  }
+  openModal('eventModal');
+}
+
+async function saveEvent() {
+  const id = document.getElementById('eventId').value.trim();
+  const title = document.getElementById('eventTitle').value.trim();
+  if (!title) { showToast('Event title is required.', 'error'); document.getElementById('eventTitle').focus(); return; }
+  const existing = id ? state.events.find((e) => e.id === id) : null;
+  const now = nowISO();
+  const ev = {
+    id: id || uid(),
+    title,
+    date: document.getElementById('eventDate').value || todayISO(),
+    time: document.getElementById('eventTime').value || '',
+    endDate: document.getElementById('eventEndDate').value || '',
+    description: document.getElementById('eventDescription').value.trim(),
+    reminderDate: fromLocalInputValue(document.getElementById('eventReminder').value),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+  };
+  await dbPut('events', ev);
+  await logActivity('system', ev.id, existing ? 'updated' : 'created', existing ? `Updated event "${ev.title}"` : `Created event "${ev.title}"`, ev.date);
+  await loadAll();
+  closeModal('eventModal');
+  state.calendar.selected = ev.date;
+  const d = parseDateInput(ev.date);
+  if (d) { state.calendar.year = d.getFullYear(); state.calendar.month = d.getMonth(); }
+  renderAll();
+  showToast(existing ? 'Event updated.' : 'Event created.', 'success');
+}
+
+async function deleteEventFromModal() {
+  const id = document.getElementById('eventId').value;
+  if (!id) return;
+  const ev = state.events.find((x) => x.id === id);
+  if (!ev) return;
+  const ok = await confirmDialog({ title: 'Delete event', message: `Delete "${ev.title}"?`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  await dbDelete('events', id);
+  await logActivity('system', id, 'deleted', `Deleted event "${ev.title}"`);
+  await loadAll();
+  closeModal('eventModal');
+  renderAll();
+  showToast('Event deleted.', 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Recurring tasks                                                    */
+/* ------------------------------------------------------------------ */
+function renderRecurring() {
+  const container = document.getElementById('recurringList');
+  const list = [...state.recurring].sort((a,b) => (a.nextOccurrence || '9999-12-31').localeCompare(b.nextOccurrence || '9999-12-31'));
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🔄</div>
+        <h3>No recurring tasks</h3>
+        <p>Create a recurring template for work you do regularly.</p>
+      </div>`;
+    return;
+  }
+  container.innerHTML = list.map((r) => {
+    const freqLabel = formatRecurrence(r);
+    return `
+      <div class="list-row">
+        <div class="list-row-main">
+          <div class="list-row-title">${escapeHTML(r.title)}</div>
+          <div class="list-row-meta">
+            <span class="pill ${r.isActive ? 'pill-green' : 'pill-gray'}">${r.isActive ? 'Active' : 'Paused'}</span>
+            <span>🔁 ${escapeHTML(freqLabel)}</span>
+            <span>Next: ${r.nextOccurrence ? escapeHTML(fmtDate(r.nextOccurrence)) : '—'}</span>
+            ${r.priority ? `<span>${escapeHTML(r.priority)} priority</span>` : ''}
+          </div>
+          ${r.description ? `<div style="font-size:0.76rem;color:var(--text-muted);margin-top:6px;">${escapeHTML(truncate(r.description, 140))}</div>` : ''}
+        </div>
+        <div class="list-row-actions">
+          <button class="btn-ghost btn-sm" data-run-recurring="${r.id}" title="Generate now">Run now</button>
+          <button class="btn-ghost btn-sm" data-toggle-recurring="${r.id}">${r.isActive ? 'Pause' : 'Resume'}</button>
+          <button class="row-action-btn" data-edit-recurring="${r.id}" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg></button>
+          <button class="row-action-btn danger" data-delete-recurring="${r.id}" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg></button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function formatRecurrence(r) {
+  const interval = Number(r.interval) || 1;
+  if (r.frequency === 'daily') return interval === 1 ? 'Daily' : `Every ${interval} days`;
+  if (r.frequency === 'weekly') {
+    const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? ` on ${r.daysOfWeek.map(dowName).join(', ')}` : '';
+    return (interval === 1 ? 'Weekly' : `Every ${interval} weeks`) + days;
+  }
+  if (r.frequency === 'monthly') {
+    const day = r.dayOfMonth ? ` on day ${r.dayOfMonth}` : '';
+    return (interval === 1 ? 'Monthly' : `Every ${interval} months`) + day;
+  }
+  if (r.frequency === 'custom') return `Every ${interval} day(s)`;
+  return r.frequency || 'Recurring';
+}
+
+function dowName(n) {
+  return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][Number(n)] || String(n);
+}
+
+function openRecurringModal(id = null) {
+  refreshSelectOptions();
+  document.getElementById('recurringId').value = '';
+  document.getElementById('recurringTitle').value = '';
+  document.getElementById('recurringDescription').value = '';
+  document.getElementById('recurringFrequency').value = 'weekly';
+  document.getElementById('recurringInterval').value = '1';
+  document.getElementById('recurringNext').value = todayISO();
+  document.getElementById('recurringPriority').value = state.settings.defaultPriority || 'Medium';
+  document.getElementById('recurringCategory').value = '';
+  document.getElementById('recurringActive').checked = true;
+  document.getElementById('recurringDayOfMonth').value = String(new Date().getDate());
+  document.querySelectorAll('#recurringDaysPicker input[type="checkbox"]').forEach((cb) => { cb.checked = false; });
+  document.getElementById('btnDeleteRecurring').style.display = 'none';
+  document.getElementById('recurringModalTitle').textContent = 'New recurring task';
+
+  if (id) {
+    const r = state.recurring.find((x) => x.id === id);
+    if (!r) { showToast('Recurring template not found.', 'error'); return; }
+    document.getElementById('recurringModalTitle').textContent = 'Edit recurring task';
+    document.getElementById('recurringId').value = r.id;
+    document.getElementById('recurringTitle').value = r.title || '';
+    document.getElementById('recurringDescription').value = r.description || '';
+    document.getElementById('recurringFrequency').value = r.frequency || 'weekly';
+    document.getElementById('recurringInterval').value = String(r.interval || 1);
+    document.getElementById('recurringNext').value = r.nextOccurrence || todayISO();
+    document.getElementById('recurringPriority').value = r.priority || 'Medium';
+    document.getElementById('recurringCategory').value = r.categoryId || '';
+    document.getElementById('recurringActive').checked = !!r.isActive;
+    document.getElementById('recurringDayOfMonth').value = String(r.dayOfMonth || 1);
+    const days = Array.isArray(r.daysOfWeek) ? r.daysOfWeek.map(String) : [];
+    document.querySelectorAll('#recurringDaysPicker input[type="checkbox"]').forEach((cb) => { cb.checked = days.includes(cb.value); });
+    document.getElementById('btnDeleteRecurring').style.display = '';
+  }
+  syncRecurringForm();
+  openModal('recurringModal');
+}
+
+function syncRecurringForm() {
+  const freq = document.getElementById('recurringFrequency').value;
+  document.getElementById('recurringDaysWrap').style.display = freq === 'weekly' ? '' : 'none';
+  document.getElementById('recurringDayOfMonthWrap').style.display = freq === 'monthly' ? '' : 'none';
+}
+
+async function saveRecurring() {
+  const id = document.getElementById('recurringId').value.trim();
+  const title = document.getElementById('recurringTitle').value.trim();
+  if (!title) { showToast('Title is required.', 'error'); document.getElementById('recurringTitle').focus(); return; }
+  const existing = id ? state.recurring.find((r) => r.id === id) : null;
+  const frequency = document.getElementById('recurringFrequency').value;
+  const interval = Math.max(1, parseInt(document.getElementById('recurringInterval').value, 10) || 1);
+  const daysOfWeek = [...document.querySelectorAll('#recurringDaysPicker input[type="checkbox"]:checked')].map((cb) => Number(cb.value));
+  const dayOfMonth = Math.min(31, Math.max(1, parseInt(document.getElementById('recurringDayOfMonth').value, 10) || 1));
+  if (frequency === 'weekly' && daysOfWeek.length === 0) {
+    // default to day of nextOccurrence or today
+    const base = parseDateInput(document.getElementById('recurringNext').value) || new Date();
+    daysOfWeek.push(base.getDay());
+  }
+  const now = nowISO();
+  const r = {
+    id: id || uid(),
+    title,
+    description: document.getElementById('recurringDescription').value.trim(),
+    frequency,
+    interval,
+    daysOfWeek,
+    dayOfMonth: frequency === 'monthly' ? dayOfMonth : null,
+    nextOccurrence: document.getElementById('recurringNext').value || todayISO(),
+    isActive: document.getElementById('recurringActive').checked,
+    priority: document.getElementById('recurringPriority').value || 'Medium',
+    categoryId: document.getElementById('recurringCategory').value || '',
+    lastGeneratedDate: existing ? existing.lastGeneratedDate || '' : '',
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: now,
+  };
+  await dbPut('recurring', r);
+  await logActivity('recurring', r.id, existing ? 'updated' : 'created', existing ? `Updated recurring task "${r.title}"` : `Created recurring task "${r.title}"`);
+  await loadAll();
+  closeModal('recurringModal');
+  renderAll();
+  showToast(existing ? 'Recurring task updated.' : 'Recurring task created.', 'success');
+  // generate immediately if due
+  generateRecurringIfDue();
+}
+
+async function toggleRecurringActive(id) {
+  const r = state.recurring.find((x) => x.id === id);
+  if (!r) return;
+  r.isActive = !r.isActive;
+  r.updatedAt = nowISO();
+  await dbPut('recurring', r);
+  await logActivity('recurring', r.id, 'updated', `${r.isActive ? 'Resumed' : 'Paused'} recurring task "${r.title}"`);
+  await loadAll();
+  renderAll();
+}
+
+async function deleteRecurringById(id) {
+  const r = state.recurring.find((x) => x.id === id);
+  if (!r) return;
+  const ok = await confirmDialog({ title: 'Delete recurring task', message: `Delete recurring template "${r.title}"? Previously generated tasks will not be deleted.`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  await dbDelete('recurring', id);
+  await logActivity('recurring', id, 'deleted', `Deleted recurring task "${r.title}"`);
+  await loadAll();
+  renderAll();
+  showToast('Recurring task deleted.', 'success');
+}
+
+async function deleteRecurringFromModal() {
+  const id = document.getElementById('recurringId').value;
+  if (!id) return;
+  closeModal('recurringModal');
+  await deleteRecurringById(id);
+}
+
+function computeNextOccurrence(r, fromDateStr) {
+  const base = parseDateInput(fromDateStr) || parseDateInput(todayISO());
+  const interval = Math.max(1, Number(r.interval) || 1);
+  if (r.frequency === 'daily') return toISODate(addDays(base, interval));
+  if (r.frequency === 'custom') return toISODate(addDays(base, interval));
+  if (r.frequency === 'weekly') {
+    const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? [...new Set(r.daysOfWeek.map(Number))].sort((a,b)=>a-b) : [base.getDay()];
+    // find next day in the same week cycle starting from base+1
+    for (let i = 1; i <= 7 * interval + 7; i++) {
+      const cand = addDays(base, i);
+      if (days.includes(cand.getDay())) {
+        // respect interval in weeks by ensuring at least interval weeks if same weekday set; simple approach: first matching day after base
+        // for interval > 1, jump by interval weeks from base when day matches base weekday, else next matching weekday
+        if (interval === 1) return toISODate(cand);
+        // For interval>1, find the next matching weekday that is >= base + interval*7 days, or the first match in that week window
+        const minDate = addDays(base, interval * 7);
+        // find first matching day on/after minDate
+        for (let j = 0; j <= 7; j++) {
+          const c2 = addDays(minDate, j - minDate.getDay() + 0); // not right
+        }
+        // simpler: add interval weeks then align to nearest allowed day
+        const targetWeek = addDays(base, interval * 7);
+        for (let j = 0; j < 7; j++) {
+          const c2 = addDays(targetWeek, j - (targetWeek.getDay()));
+          // no, easier approach below
+        }
+        return toISODate(cand); // fallback acceptable for simple cases
+      }
+    }
+    return toISODate(addDays(base, 7 * interval));
+  }
+  if (r.frequency === 'monthly') {
+    const day = Math.min(31, Math.max(1, Number(r.dayOfMonth) || base.getDate()));
+    let y = base.getFullYear();
+    let m = base.getMonth() + interval;
+    while (m > 11) { m -= 12; y += 1; }
+    const last = new Date(y, m + 1, 0).getDate();
+    return toISODate(new Date(y, m, Math.min(day, last)));
+  }
+  return toISODate(addDays(base, 1));
+}
+
+function computeNextOccurrenceStrict(r, fromDateStr) {
+  const base = parseDateInput(fromDateStr) || parseDateInput(todayISO());
+  const interval = Math.max(1, Number(r.interval) || 1);
+  if (r.frequency === 'daily' || r.frequency === 'custom') {
+    return toISODate(addDays(base, interval));
+  }
+  if (r.frequency === 'weekly') {
+    const days = Array.isArray(r.daysOfWeek) && r.daysOfWeek.length ? [...new Set(r.daysOfWeek.map(Number))].sort((a,b)=>a-b) : [base.getDay()];
+    // find next allowed weekday after base
+    for (let i = 1; i <= 14 * Math.max(1, interval); i++) {
+      const cand = addDays(base, i);
+      if (!days.includes(cand.getDay())) continue;
+      if (interval === 1) return toISODate(cand);
+      // ensure at least interval weeks have passed
+      const weeksDiff = Math.floor((startOfDay(cand) - startOfDay(base)) / (7 * 86400000));
+      if (weeksDiff >= interval && days.includes(cand.getDay())) return toISODate(cand);
+      // simpler: first match in the week that is interval weeks away
+    }
+    // fallback: add interval weeks and pick first allowed day in that week
+    const weekStart = addDays(base, 7 * interval);
+    const ws = addDays(weekStart, -weekStart.getDay());
+    for (let i = 0; i < 7; i++) {
+      const cand = addDays(ws, i);
+      if (days.includes(cand.getDay()) && cand > base) return toISODate(cand);
+    }
+    return toISODate(addDays(base, 7 * interval));
+  }
+  if (r.frequency === 'monthly') {
+    const day = Math.min(31, Math.max(1, Number(r.dayOfMonth) || base.getDate()));
+    const totalMonths = (base.getFullYear() * 12 + base.getMonth()) + interval;
+    const y = Math.floor(totalMonths / 12);
+    const m = totalMonths % 12;
+    const last = new Date(y, m + 1, 0).getDate();
+    return toISODate(new Date(y, m, Math.min(day, last)));
+  }
+  return toISODate(addDays(base, 1));
+}
+
+async function generateRecurringIfDue() {
+  const today = todayISO();
+  let changed = false;
+  const templates = state.recurring.filter((r) => r.isActive && r.nextOccurrence && r.nextOccurrence <= today);
+  for (const r of templates) {
+    // prevent duplicate generation for same occurrence date
+    if (r.lastGeneratedDate === r.nextOccurrence) {
+      // just advance
+      r.nextOccurrence = computeNextOccurrenceStrict(r, r.nextOccurrence);
+      r.updatedAt = nowISO();
+      await dbPut('recurring', r);
+      changed = true;
+      continue;
+    }
+    // create task
+    const now = nowISO();
+    const task = {
+      id: uid(),
+      title: r.title,
+      description: r.description || '',
+      categoryId: r.categoryId || '',
+      priority: r.priority || 'Medium',
+      status: 'To Do',
+      createdAt: now,
+      updatedAt: now,
+      startDate: '',
+      dueDate: r.nextOccurrence,
+      completedAt: '',
+      projectId: '',
+      studentId: '',
+      documentId: '',
+      relatedPerson: '',
+      notes: `Generated from recurring template: ${r.title}`,
+      reminderDate: '',
+      tags: '',
+      archivedAt: '',
+      recurringId: r.id,
+      recurringOccurrence: r.nextOccurrence,
+    };
+    await dbPut('tasks', task);
+    await logActivity('recurring', r.id, 'generated', `Generated task "${r.title}" from recurring template`, r.nextOccurrence);
+    const prevOccurrence = r.nextOccurrence;
+    r.lastGeneratedDate = prevOccurrence;
+    r.nextOccurrence = computeNextOccurrenceStrict(r, prevOccurrence);
+    r.updatedAt = nowISO();
+    await dbPut('recurring', r);
+    changed = true;
+  }
+  if (changed) {
+    await loadAll();
+    renderAll();
+  }
+}
+
+async function runRecurringNow(id) {
+  const r = state.recurring.find((x) => x.id === id);
+  if (!r) return;
+  const occ = r.nextOccurrence || todayISO();
+  // avoid duplicate for same occ
+  const exists = state.tasks.find((t) => t.recurringId === r.id && t.recurringOccurrence === occ && !t.archivedAt);
+  if (exists) { showToast('This occurrence was already generated.', 'warning'); return; }
+  const now = nowISO();
+  const task = {
+    id: uid(),
+    title: r.title,
+    description: r.description || '',
+    categoryId: r.categoryId || '',
+    priority: r.priority || 'Medium',
+    status: 'To Do',
+    createdAt: now,
+    updatedAt: now,
+    startDate: '',
+    dueDate: occ,
+    completedAt: '',
+    projectId: '', studentId: '', documentId: '',
+    relatedPerson: '', notes: `Generated from recurring template: ${r.title}`, reminderDate: '', tags: '', archivedAt: '',
+    recurringId: r.id, recurringOccurrence: occ,
+  };
+  await dbPut('tasks', task);
+  r.lastGeneratedDate = occ;
+  r.nextOccurrence = computeNextOccurrenceStrict(r, occ);
+  r.updatedAt = nowISO();
+  await dbPut('recurring', r);
+  await logActivity('recurring', r.id, 'generated', `Generated task "${r.title}" (manual run)`, occ);
+  await loadAll();
+  renderAll();
+  showToast('Task generated.', 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Activity / Archive                                                 */
+/* ------------------------------------------------------------------ */
+function renderActivity() {
+  const container = document.getElementById('activityList');
+  let list = [...state.activity];
+  if (state.activityFilters.type && state.activityFilters.type !== 'all') {
+    list = list.filter((a) => a.entityType === state.activityFilters.type);
+  }
+  if (state.activityFilters.date) {
+    list = list.filter((a) => a.timestamp && toISODate(new Date(a.timestamp)) === state.activityFilters.date);
+  }
+  list.sort((a,b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+  list = list.slice(0, 200);
+
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">📜</div>
+        <h3>No activity found</h3>
+        <p>${state.activityFilters.type !== 'all' || state.activityFilters.date ? 'Try clearing your filters.' : 'Your actions will be recorded here.'}</p>
+      </div>`;
+    return;
+  }
+  container.innerHTML = list.map((a) => `
+    <div class="activity-item">
+      <div class="activity-icon ${escapeHTML(a.entityType || 'system')}">${activityIcon(a.entityType)}</div>
+      <div style="flex:1;min-width:0;">
+        <div class="activity-text">${escapeHTML(a.message || a.action || 'Activity')}</div>
+        <div class="activity-time">${escapeHTML(fmtDateTime(a.timestamp))}${a.detail ? ` · ${escapeHTML(truncate(a.detail, 80))}` : ''}</div>
+      </div>
+    </div>`).join('');
+}
+
+function renderArchive() {
+  const container = document.getElementById('archiveList');
+  const q = (state.archiveSearch || '').trim().toLowerCase();
+  let list = state.tasks.filter((t) => !!t.archivedAt);
+  if (q) list = list.filter((t) => [t.title, t.description, t.notes, t.tags].filter(Boolean).join(' ').toLowerCase().includes(q));
+  list.sort((a,b) => (b.archivedAt || '').localeCompare(a.archivedAt || ''));
+  if (!list.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">🗄️</div>
+        <h3>Archive is empty</h3>
+        <p>${q ? 'No archived tasks match your search.' : 'Archived tasks will appear here.'}</p>
+      </div>`;
+    return;
+  }
+  container.innerHTML = list.map((t) => `
+    <div class="list-row">
+      <div class="list-row-main">
+        <div class="list-row-title">${escapeHTML(t.title)}</div>
+        <div class="list-row-meta">
+          ${statusPill(t.status)}
+          <span>Archived ${escapeHTML(fmtDate(toISODate(new Date(t.archivedAt))))}</span>
+          ${t.projectId && getProject(t.projectId) ? `<span>📁 ${escapeHTML(getProject(t.projectId).name)}</span>` : ''}
+        </div>
+      </div>
+      <div class="list-row-actions">
+        <button class="btn-ghost btn-sm" data-unarchive-task="${t.id}">Restore</button>
+        <button class="row-action-btn danger" data-delete-archived="${t.id}" title="Delete permanently">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
+        </button>
+      </div>
+    </div>`).join('');
+}
+
+async function unarchiveTask(id) {
+  const t = getTask(id);
+  if (!t) return;
+  t.archivedAt = '';
+  t.updatedAt = nowISO();
+  await dbPut('tasks', t);
+  await logActivity('task', t.id, 'updated', `Restored task "${t.title}" from archive`);
+  await loadAll();
+  renderAll();
+  showToast('Task restored.', 'success');
+}
+
+async function deleteArchivedTask(id) {
+  const t = getTask(id);
+  if (!t) return;
+  const ok = await confirmDialog({ title: 'Delete task permanently', message: `Permanently delete "${t.title}"? This cannot be undone.`, okText: 'Delete permanently', danger: true });
+  if (!ok) return;
+  const subs = state.subtasks.filter((s) => s.taskId === id).map((s) => s.id);
+  if (subs.length) await dbBulkDelete('subtasks', subs);
+  await dbDelete('tasks', id);
+  await logActivity('task', id, 'deleted', `Permanently deleted archived task "${t.title}"`);
+  await loadAll();
+  renderAll();
+  showToast('Task deleted permanently.', 'success');
+}
+
+/* ------------------------------------------------------------------ */
+/* Holidays (optional, cached locally; offline-first)                 */
+/* ------------------------------------------------------------------ */
+const HOLIDAY_COUNTRIES = {
+  none: { label: 'None', name: 'None' },
+  ID: { label: 'Indonesia', name: 'Indonesia' },
+  JP: { label: 'Japan', name: 'Japan' },
+};
+
+function holidayCache() {
+  const c = state.settings.holidayCache;
+  return (c && typeof c === 'object') ? c : {};
+}
+
+function getHolidayMap(country, year) {
+  const cache = holidayCache();
+  const byCountry = cache[country];
+  if (!byCountry || typeof byCountry !== 'object') return null;
+  const byYear = byCountry[String(year)];
+  return (byYear && typeof byYear === 'object') ? byYear : null; // { 'YYYY-MM-DD': 'Name' }
+}
+
+function getSelectedHolidayCountries() {
+  const v = state.settings.holidayCountries;
+  if (Array.isArray(v) && v.length) return v.filter((c) => c === 'ID' || c === 'JP');
+  // backward compat with old single-select setting
+  const one = state.settings.holidayCountry;
+  if (one === 'ID' || one === 'JP') return [one];
+  return [];
+}
+
+function getHolidayName(dateStr) {
+  const countries = getSelectedHolidayCountries();
+  if (!countries.length || !dateStr) return '';
+  const year = Number(String(dateStr).slice(0, 4));
+  const names = [];
+  for (const country of countries) {
+    const map = getHolidayMap(country, year);
+    if (map && map[dateStr]) names.push(`${HOLIDAY_COUNTRIES[country]?.name || country}: ${map[dateStr]}`);
+  }
+  return names.join(' / ');
+}
+
+async function syncHolidays(country, year, { silent = false } = {}) {
+  if (!country || country === 'none') return false;
+  const url = `https://date.nager.at/api/v3/PublicHolidays/${year}/${encodeURIComponent(country)}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Holiday fetch failed (${res.status})`);
+  const list = await res.json();
+  if (!Array.isArray(list)) throw new Error('Unexpected holiday response');
+  const map = {};
+  for (const item of list) {
+    if (item && item.date) map[item.date] = item.localName || item.name || 'Holiday';
+  }
+  const cache = { ...holidayCache() };
+  const byCountry = { ...(cache[country] || {}) };
+  byCountry[String(year)] = map;
+  cache[country] = byCountry;
+  await saveSetting('holidayCache', cache);
+  if (!silent) showToast(`${HOLIDAY_COUNTRIES[country]?.name || country} holidays synced for ${year}.`, 'success');
+  return true;
+}
+
+async function ensureHolidaysForYear(year) {
+  const countries = getSelectedHolidayCountries();
+  if (!countries.length) return;
+  let changed = false;
+  for (const country of countries) {
+    if (getHolidayMap(country, year)) continue; // cached
+    if (!navigator.onLine) continue; // offline: keep local-only
+    try {
+      await syncHolidays(country, year, { silent: true });
+      changed = true;
+    } catch (err) {
+      console.warn('Holiday sync skipped:', country, err);
+    }
+  }
+  if (changed && state.page === 'calendar') renderCalendar();
+}
+
+function getHolidayItemsForYear(year) {
+  const countries = getSelectedHolidayCountries();
+  if (!countries.length) return [];
+  const items = [];
+  for (const country of countries) {
+    const map = getHolidayMap(country, year);
+    if (!map) continue;
+    const label = HOLIDAY_COUNTRIES[country]?.name || country;
+    for (const [date, name] of Object.entries(map)) {
+      items.push({ type: 'holiday', date, title: `[${country}] ${name}`, meta: `${label} public holiday`, id: `${country}-${date}` });
+    }
+  }
+  return items;
+}
+
+/* ------------------------------------------------------------------ */
+/* Localization                                                       */
+/* ------------------------------------------------------------------ */
+// Keys are the English source strings used in index.html / PAGE_TITLES.
+const I18N = {
+  id: {
+    'Dashboard': 'Dasbor',
+    'Inbox': 'Kotak Masuk',
+    'My Tasks': 'Tugas Saya',
+    'Follow-ups': 'Tindak Lanjut',
+    'Follow-ups due': 'Tindak lanjut jatuh tempo',
+    'Projects': 'Proyek',
+    'Documents': 'Dokumen',
+    'Students': 'Siswa',
+    'Calendar': 'Kalender',
+    'Recurring Tasks': 'Tugas Berulang',
+    'Activity Log': 'Log Aktivitas',
+    'Recent activity': 'Aktivitas terbaru',
+    'Archive': 'Arsip',
+    'Settings': 'Pengaturan',
+    'Workspace': 'Ruang Kerja',
+    'Personal work hub': 'Pusat kerja pribadi',
+    'Morning review': 'Tinjauan pagi',
+    'Plan your day': 'Rencanakan hari Anda',
+    'End of day': 'Akhir hari',
+    'Wrap up & reflect': 'Evaluasi & renungkan',
+    'End of day sub': 'Evaluasi & renungkan',
+    'Quick add': 'Tambah cepat',
+    'Home': 'Beranda',
+    'Tasks': 'Tugas',
+    'Active tasks': 'Tugas aktif',
+    'Due today': 'Jatuh tempo hari ini',
+    'Overdue': 'Terlambat',
+    'Pending follow-ups': 'Tindak lanjut tertunda',
+    'Waiting for response': 'Menunggu respons',
+    'Waiting response': 'Menunggu respons',
+    'Completed': 'Selesai',
+    "Today's focus": 'Fokus hari ini',
+    'Upcoming': 'Akan datang',
+    'Waiting for': 'Menunggu',
+    'Selected date': 'Tanggal terpilih',
+    'Recurring templates': 'Template berulang',
+    'Profile': 'Profil',
+    'Your name': 'Nama Anda',
+    'Appearance & preferences': 'Tampilan & preferensi',
+    'Theme': 'Tema',
+    'Default task priority': 'Prioritas tugas bawaan',
+    'Date format': 'Format tanggal',
+    'Language': 'Bahasa',
+    'Notifications': 'Notifikasi',
+    'Categories': 'Kategori',
+    'Document types': 'Jenis dokumen',
+    'Document statuses': 'Status dokumen',
+    'Follow-up types': 'Jenis tindak lanjut',
+    'Follow-up statuses': 'Status tindak lanjut',
+    'Student stages': 'Tahapan siswa',
+    'Backup & restore': 'Cadangkan & pulihkan',
+    'About': 'Tentang',
+    'Save preferences': 'Simpan preferensi',
+    'Save profile': 'Simpan profil',
+    'Search tasks, projects, people...': 'Cari tugas, proyek, orang...',
+  },
+};
+
+function t(text) {
+  const lang = state.settings.language || 'en';
+  if (lang === 'en' || !I18N[lang]) return text;
+  return I18N[lang][text] || text;
+}
+
+const NAV_LABELS = {
+  dashboard: 'Dashboard',
+  inbox: 'Inbox',
+  tasks: 'My Tasks',
+  followups: 'Follow-ups',
+  projects: 'Projects',
+  documents: 'Documents',
+  students: 'Students',
+  calendar: 'Calendar',
+  recurring: 'Recurring Tasks',
+  activity: 'Activity Log',
+  archive: 'Archive',
+  settings: 'Settings',
+};
+
+function applyLanguage() {
+  const lang = state.settings.language || 'en';
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    const value = t(key);
+    if (el.hasAttribute('data-i18n-placeholder')) el.setAttribute('placeholder', value);
+    else el.textContent = value;
+  });
+  const page = state.page;
+  const title = t(PAGE_TITLES[page] || 'Dashboard');
+  const pageTitle = document.getElementById('pageTitle');
+  const pageBreadcrumb = document.getElementById('pageBreadcrumb');
+  if (pageTitle) pageTitle.textContent = title;
+  if (pageBreadcrumb) pageBreadcrumb.textContent = page === 'dashboard' ? t('Workspace') : `${t('Workspace')} / ${title}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Settings                                                           */
+/* ------------------------------------------------------------------ */
+function applyTheme() {
+  const pref = state.settings.theme || 'light';
+  let dark = false;
+  if (pref === 'dark') dark = true;
+  else if (pref === 'system') dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  document.body.classList.toggle('dark', dark);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#171c25' : '#2563eb');
+}
+
+function applySettingsToUI() {
+  document.getElementById('settingName').value = state.settings.profileName || '';
+  document.getElementById('settingTheme').value = state.settings.theme || 'light';
+  document.getElementById('settingDefaultPriority').value = state.settings.defaultPriority || 'Medium';
+  document.getElementById('settingDateFormat').value = state.settings.dateFormat || 'DD MMM YYYY';
+  document.getElementById('settingLanguage').value = state.settings.language || 'en';
+  const selectedH = getSelectedHolidayCountries();
+  const hid = document.getElementById('settingHolidayID');
+  const hjp = document.getElementById('settingHolidayJP');
+  if (hid) hid.checked = selectedH.includes('ID');
+  if (hjp) hjp.checked = selectedH.includes('JP');
+  document.getElementById('settingNotifTasks').checked = state.settings.notifTasks !== false;
+  document.getElementById('settingNotifFollowups').checked = state.settings.notifFollowups !== false;
+  document.getElementById('settingNotifEvents').checked = state.settings.notifEvents !== false;
+  updateNotifStatusUI();
+  renderCategoryList();
+  renderStageList();
+  renderOptionList('documentTypes');
+  renderOptionList('documentStatuses');
+  renderOptionList('followupTypes');
+  renderOptionList('followupStatuses');
+  updateLastBackupInfo();
+  applyLanguage();
+}
+
+function renderSettings() {
+  refreshSelectOptions();
+  applySettingsToUI();
+}
+
+async function saveProfile() {
+  const name = document.getElementById('settingName').value.trim();
+  await saveSetting('profileName', name);
+  await logActivity('system', 'settings', 'updated', 'Updated profile settings');
+  renderDashboard();
+  showToast('Profile saved.', 'success');
+}
+
+async function savePreferences() {
+  const theme = document.getElementById('settingTheme').value;
+  const defaultPriority = document.getElementById('settingDefaultPriority').value;
+  const dateFormat = document.getElementById('settingDateFormat').value;
+  const language = document.getElementById('settingLanguage').value;
+  const holidayCountries = [];
+  if (document.getElementById('settingHolidayID')?.checked) holidayCountries.push('ID');
+  if (document.getElementById('settingHolidayJP')?.checked) holidayCountries.push('JP');
+  await saveSetting('theme', theme);
+  await saveSetting('defaultPriority', defaultPriority);
+  await saveSetting('dateFormat', dateFormat);
+  await saveSetting('language', language);
+  await saveSetting('holidayCountries', holidayCountries);
+  await saveSetting('holidayCountry', holidayCountries[0] || 'none'); // compat
+  applyTheme();
+  await logActivity('system', 'settings', 'updated', 'Updated preferences');
+  renderAll();
+  // fetch selected countries' holidays for the current calendar year (cached locally for offline use)
+  if (holidayCountries.length) {
+    try { await ensureHolidaysForYear(state.calendar.year); if (state.calendar.month===0) await ensureHolidaysForYear(state.calendar.year-1); if (state.calendar.month===11) await ensureHolidaysForYear(state.calendar.year+1); renderCalendar(); }
+    catch (e) { console.warn('Holiday sync failed', e); showToast('Could not sync holidays (check connection). Cached holidays will be used if available.', 'warning'); }
+  } else {
+    renderCalendar();
+  }
+  showToast('Preferences saved.', 'success');
+}
+
+function updateNotifStatusUI() {
+  const el = document.getElementById('notifPermissionStatus');
+  if (!('Notification' in window)) {
+    el.textContent = 'Browser notifications are not supported in this browser.';
+    return;
+  }
+  const perm = Notification.permission;
+  if (perm === 'granted') el.textContent = 'Notifications are enabled.';
+  else if (perm === 'denied') el.textContent = 'Notifications are blocked in browser settings.';
+  else el.textContent = 'Permission not granted yet.';
+}
+
+async function requestNotificationPermission() {
+  if (!('Notification' in window)) { showToast('Notifications are not supported in this browser.', 'error'); return; }
+  const perm = await Notification.requestPermission();
+  updateNotifStatusUI();
+  if (perm === 'granted') {
+    showToast('Notifications enabled.', 'success');
+    new Notification('WorkTrack notifications enabled', { body: 'You will receive reminders while WorkTrack is open.' });
+  } else if (perm === 'denied') {
+    showToast('Notification permission was blocked.', 'warning');
+  } else {
+    showToast('Notification permission was not granted.', 'warning');
+  }
+}
+
+function handleNotificationBell() {
+  const overdue = activeTasks().filter((t) => t.dueDate && isOverdue(t.dueDate)).length;
+  const dueToday = activeTasks().filter((t) => isToday(t.dueDate)).length;
+  const fu = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate))).length;
+  const parts = [];
+  if (overdue) parts.push(`${overdue} overdue task(s)`);
+  if (dueToday) parts.push(`${dueToday} due today`);
+  if (fu) parts.push(`${fu} follow-up(s) due`);
+  if (!parts.length) showToast('No urgent reminders right now.', 'success');
+  else showToast(parts.join(' · '), 'warning');
+  updateNotifStatusUI();
+  // also prompt permission if default
+  if ('Notification' in window && Notification.permission === 'default') {
+    requestNotificationPermission();
+  }
+}
+
+/* Categories */
+function renderCategoryList() {
+  const el = document.getElementById('categoryList');
+  if (!state.categories.length) {
+    el.innerHTML = '<p class="form-hint">No categories yet.</p>';
+    return;
+  }
+  el.innerHTML = state.categories.map((c) => {
+    const count = state.tasks.filter((t) => t.categoryId === c.id && !t.archivedAt).length;
+    return `
+      <div class="category-item">
+        <span class="category-color" style="background:${escapeAttr(c.color || '#94a3b8')}"></span>
+        <span class="category-name">${escapeHTML(c.name)}</span>
+        <span class="category-count">${count}</span>
+        <div class="cat-actions">
+          <button class="row-action-btn" data-edit-cat="${c.id}" title="Edit">✎</button>
+          <button class="row-action-btn danger" data-delete-cat="${c.id}" title="Delete">×</button>
+        </div>
+      </div>`;
+  }).join('');
+  el.querySelectorAll('[data-edit-cat]').forEach((btn) => btn.addEventListener('click', () => editCategory(btn.getAttribute('data-edit-cat'))));
+  el.querySelectorAll('[data-delete-cat]').forEach((btn) => btn.addEventListener('click', () => deleteCategory(btn.getAttribute('data-delete-cat'))));
+}
+
+async function addCategory() {
+  const nameEl = document.getElementById('newCategoryName');
+  const colorEl = document.getElementById('newCategoryColor');
+  const name = nameEl.value.trim();
+  if (!name) { showToast('Category name is required.', 'error'); nameEl.focus(); return; }
+  if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) { showToast('Category already exists.', 'warning'); return; }
+  const cat = { id: uid(), name, color: colorEl.value || '#3b82f6' };
+  await dbPut('categories', cat);
+  state.categories.push(cat);
+  nameEl.value = '';
+  renderCategoryList();
+  refreshSelectOptions();
+  showToast('Category added.', 'success');
+}
+
+async function editCategory(id) {
+  const cat = state.categories.find((c) => c.id === id);
+  if (!cat) return;
+  const name = prompt('Category name:', cat.name);
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  const color = prompt('Color (hex):', cat.color || '#3b82f6');
+  cat.name = trimmed;
+  if (color) cat.color = color.trim();
+  await dbPut('categories', cat);
+  await loadAll();
+  renderCategoryList();
+  refreshSelectOptions();
+  renderAll();
+}
+
+async function deleteCategory(id) {
+  const cat = state.categories.find((c) => c.id === id);
+  if (!cat) return;
+  const used = state.tasks.filter((t) => t.categoryId === id).length;
+  const ok = await confirmDialog({ title: 'Delete category', message: `Delete category "${cat.name}"?${used ? ` ${used} task(s) will keep their data but lose this category.` : ''}`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  for (const t of state.tasks.filter((t) => t.categoryId === id)) { t.categoryId = ''; await dbPut('tasks', t); }
+  await dbDelete('categories', id);
+  await loadAll();
+  renderCategoryList();
+  refreshSelectOptions();
+  renderAll();
+  showToast('Category deleted.', 'success');
+}
+
+/* Stages */
+function renderStageList() {
+  const el = document.getElementById('stageList');
+  const stages = getStages();
+  el.innerHTML = stages.map((name, index) => `
+    <div class="category-item">
+      <span class="category-count" style="width:22px;text-align:center;">${index + 1}</span>
+      <span class="category-name">${escapeHTML(name)}</span>
+      <div class="cat-actions">
+        <button class="row-action-btn" data-stage-up="${index}" title="Move up">↑</button>
+        <button class="row-action-btn" data-stage-down="${index}" title="Move down">↓</button>
+        <button class="row-action-btn" data-stage-edit="${index}" title="Edit">✎</button>
+        <button class="row-action-btn danger" data-stage-delete="${index}" title="Delete">×</button>
+      </div>
+    </div>`).join('');
+  el.querySelectorAll('[data-stage-up]').forEach((b) => b.addEventListener('click', () => moveStage(Number(b.getAttribute('data-stage-up')), -1)));
+  el.querySelectorAll('[data-stage-down]').forEach((b) => b.addEventListener('click', () => moveStage(Number(b.getAttribute('data-stage-down')), 1)));
+  el.querySelectorAll('[data-stage-edit]').forEach((b) => b.addEventListener('click', () => editStage(Number(b.getAttribute('data-stage-edit')))));
+  el.querySelectorAll('[data-stage-delete]').forEach((b) => b.addEventListener('click', () => deleteStage(Number(b.getAttribute('data-stage-delete')))));
+}
+
+async function persistStages(stages) {
+  await saveSetting('studentStages', stages);
+  state.settings.studentStages = stages;
+  renderStageList();
+  refreshSelectOptions();
+}
+
+async function addStage() {
+  const input = document.getElementById('newStageName');
+  const name = input.value.trim();
+  if (!name) { showToast('Stage name is required.', 'error'); return; }
+  const stages = getStages();
+  if (stages.some((s) => s.toLowerCase() === name.toLowerCase())) { showToast('Stage already exists.', 'warning'); return; }
+  stages.push(name);
+  input.value = '';
+  await persistStages(stages);
+  showToast('Stage added.', 'success');
+}
+
+async function editStage(index) {
+  const stages = getStages();
+  if (!stages[index]) return;
+  const name = prompt('Edit stage name:', stages[index]);
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (!trimmed) return;
+  const old = stages[index];
+  stages[index] = trimmed;
+  await persistStages(stages);
+  // update students using old stage
+  for (const s of state.students.filter((st) => st.currentStage === old)) {
+    s.currentStage = trimmed;
+    await dbPut('students', s);
+  }
+  await loadAll();
+  renderAll();
+}
+
+async function deleteStage(index) {
+  const stages = getStages();
+  if (!stages[index]) return;
+  const name = stages[index];
+  const used = state.students.filter((s) => s.currentStage === name).length;
+  const ok = await confirmDialog({ title: 'Delete stage', message: `Delete stage "${name}"?${used ? ` ${used} student(s) currently use this stage.` : ''}`, okText: 'Delete', danger: true });
+  if (!ok) return;
+  stages.splice(index, 1);
+  await persistStages(stages);
+  showToast('Stage deleted.', 'success');
+}
+
+async function moveStage(index, dir) {
+  const stages = getStages();
+  const next = index + dir;
+  if (next < 0 || next >= stages.length) return;
+  const [item] = stages.splice(index, 1);
+  stages.splice(next, 0, item);
+  await persistStages(stages);
+}
+/* ------------------------------------------------------------------ */
+/* Backup / Restore / Export                                          */
+/* ------------------------------------------------------------------ */
+function updateLastBackupInfo() {
+  const el = document.getElementById('lastBackupInfo');
+  const v = state.settings.lastBackupAt;
+  el.textContent = v ? `Last backup: ${fmtDateTime(v)}` : 'No backup created yet.';
+}
+
+async function exportJSON() {
+  const data = await dbExportAll();
+  const backup = {
+    app: 'WorkTrack',
+    version: APP_VERSION,
+    dbVersion: DB_SCHEMA_VERSION,
+    exportedAt: nowISO(),
+    data,
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const stamp = todayISO();
+  downloadBlob(blob, `worktrack-backup-${stamp}.json`);
+  await saveSetting('lastBackupAt', nowISO());
+  updateLastBackupInfo();
+  await logActivity('system', 'backup', 'exported', 'Exported JSON backup');
+  showToast('Backup exported.', 'success');
+}
+
+async function exportCSV() {
+  const tasks = activeTasks();
+  const headers = ['ID','Title','Description','Status','Priority','Category','Project','Student','Due Date','Start Date','Completed At','Related Person','Tags','Notes','Created At'];
+  const rows = tasks.map((t) => {
+    const cat = getCategory(t.categoryId);
+    const proj = getProject(t.projectId);
+    const student = getStudent(t.studentId);
+    return [t.id, t.title, t.description, t.status, t.priority, cat?.name || '', proj?.name || '', student?.name || '', t.dueDate, t.startDate, t.completedAt, t.relatedPerson, t.tags, t.notes, t.createdAt].map(csvEscape);
+  });
+  const csv = [headers.map(csvEscape).join(','), ...rows.map((r) => r.join(','))].join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  downloadBlob(blob, `worktrack-tasks-${todayISO()}.csv`);
+  await logActivity('system', 'backup', 'exported', 'Exported tasks CSV');
+  showToast('Tasks CSV exported.', 'success');
+}
+
+async function handleImportFile(e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const backup = normalizeBackup(parsed);
+    const counts = Object.entries(backup.data).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.length : 0}`).filter((x) => !x.endsWith(': 0'));
+    document.getElementById('restoreInfo').innerHTML = `
+      <div><strong>File:</strong> ${escapeHTML(file.name)}</div>
+      <div><strong>Exported:</strong> ${escapeHTML(backup.exportedAt ? fmtDateTime(backup.exportedAt) : 'Unknown')}</div>
+      <div><strong>App version:</strong> ${escapeHTML(backup.version || 'Unknown')}</div>
+      <div><strong>Contains:</strong> ${escapeHTML(counts.join(', ') || 'No records')}</div>`;
+    state.pendingRestore = backup;
+    openModal('restoreModal');
+  } catch (err) {
+    console.error(err);
+    showToast('Invalid backup file. Please select a valid WorkTrack JSON backup.', 'error');
+    document.getElementById('importFileInput').value = '';
+  }
+}
+
+function normalizeBackup(parsed) {
+  if (!parsed || typeof parsed !== 'object') throw new Error('Invalid backup format');
+  // Accept either { data: { ...stores } } or raw store map
+  let data = parsed.data && typeof parsed.data === 'object' ? parsed.data : null;
+  if (!data) {
+    // maybe raw object with store keys
+    const looksLikeStores = STORES.some((s) => Array.isArray(parsed[s]));
+    if (looksLikeStores) data = parsed;
+  }
+  if (!data) throw new Error('Backup data not found');
+  // validate arrays
+  const clean = {};
+  for (const store of STORES) {
+    if (Array.isArray(data[store])) clean[store] = data[store];
+  }
+  if (Object.keys(clean).length === 0) throw new Error('No valid store arrays found');
+  return {
+    app: parsed.app || 'WorkTrack',
+    version: parsed.version || '',
+    dbVersion: parsed.dbVersion || 1,
+    exportedAt: parsed.exportedAt || '',
+    data: clean,
+  };
+}
+
+async function confirmRestore() {
+  if (!state.pendingRestore) return;
+  const mode = document.querySelector('input[name="restoreMode"]:checked')?.value || 'merge';
+  const backup = state.pendingRestore;
+  const ok = await confirmDialog({
+    title: mode === 'replace' ? 'Replace all data?' : 'Merge backup?',
+    message: mode === 'replace'
+      ? 'This will erase your current local data and replace it with the backup. This cannot be undone.'
+      : 'This will merge backup records into your current data. Existing records with the same ID will be updated.',
+    okText: mode === 'replace' ? 'Replace data' : 'Merge data',
+    danger: mode === 'replace',
+  });
+  if (!ok) return;
+  try {
+    await dbImportAll(backup.data, mode);
+    await loadAll();
+    // ensure defaults after merge
+    if (!Array.isArray(state.settings.studentStages) || !state.settings.studentStages.length) {
+      await saveSetting('studentStages', DEFAULT_STAGES);
+    }
+    if (!state.categories.length) {
+      for (const cat of DEFAULT_CATEGORIES) await dbPut('categories', cat);
+    }
+    await loadAll();
+    await logActivity('system', 'backup', 'restored', `Restored backup (${mode})`, backup.exportedAt || '');
+    closeModal('restoreModal');
+    renderAll();
+    applyTheme();
+    applySettingsToUI();
+    showToast('Backup restored successfully.', 'success');
+  } catch (err) {
+    console.error(err);
+    showToast('Restore failed. Your existing data was not fully replaced.', 'error');
+  }
+}
+/* ------------------------------------------------------------------ */
+/* Reminders / notifications                                          */
+/* ------------------------------------------------------------------ */
+function updateNotificationDot() {
+  const dot = document.getElementById('notificationDot');
+  const hasOverdue = activeTasks().some((t) => t.dueDate && isOverdue(t.dueDate));
+  const hasDueToday = activeTasks().some((t) => isToday(t.dueDate));
+  const hasFollowup = state.followups.some((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate)));
+  dot.classList.toggle('show', hasOverdue || hasDueToday || hasFollowup);
+}
+
+async function runReminderCheck(source) {
+  updateNotificationDot();
+  updateNotifStatusUI();
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const now = new Date();
+  const nowMs = now.getTime();
+  const notified = { ...(state.settings.notifiedReminderKeys || {}) };
+  let changed = false;
+  const candidates = [];
+
+  if (state.settings.notifTasks !== false) {
+    for (const t of activeTasks()) {
+      if (!t.reminderDate) continue;
+      const when = new Date(t.reminderDate);
+      if (Number.isNaN(when.getTime())) continue;
+      if (when.getTime() <= nowMs) {
+        candidates.push({
+          key: `task:${t.id}:${t.reminderDate}`,
+          title: 'Task reminder',
+          body: t.title,
+          tag: `task-${t.id}`,
+          at: when.getTime(),
+        });
+      }
+    }
+  }
+  if (state.settings.notifFollowups !== false) {
+    for (const f of state.followups) {
+      if (!f.nextFollowUpDate || f.status === 'Completed' || f.status === 'Cancelled') continue;
+      // remind at 9:00 local time of the due day or if overdue (once per day)
+      const due = parseDateInput(f.nextFollowUpDate);
+      if (!due) continue;
+      due.setHours(9, 0, 0, 0);
+      if (due.getTime() <= nowMs) {
+        const keyDate = isOverdue(f.nextFollowUpDate) ? todayISO() : f.nextFollowUpDate;
+        candidates.push({
+          key: `followup:${f.id}:${keyDate}`,
+          title: 'Follow-up reminder',
+          body: `${f.title}${f.companyName ? ' — ' + f.companyName : ''}`,
+          tag: `followup-${f.id}-${keyDate}`,
+          at: due.getTime(),
+        });
+      }
+    }
+  }
+  if (state.settings.notifEvents !== false) {
+    for (const ev of state.events) {
+      if (!ev.reminderDate) continue;
+      const when = new Date(ev.reminderDate);
+      if (Number.isNaN(when.getTime())) continue;
+      if (when.getTime() <= nowMs) {
+        candidates.push({
+          key: `event:${ev.id}:${ev.reminderDate}`,
+          title: 'Event reminder',
+          body: ev.title,
+          tag: `event-${ev.id}`,
+          at: when.getTime(),
+        });
+      }
+    }
+  }
+
+  // only fire items not notified and within last 24h window to avoid spamming old stuff on first enable
+  const cutoff = nowMs - 24 * 60 * 60 * 1000;
+  candidates.sort((a,b) => a.at - b.at);
+  let fired = 0;
+  for (const c of candidates) {
+    if (notified[c.key]) continue;
+    if (c.at < cutoff) { notified[c.key] = nowISO(); changed = true; continue; } // mark old ones as seen
+    if (fired >= 3) break; // avoid burst
+    try {
+      new Notification(c.title, { body: c.body, tag: c.tag });
+      notified[c.key] = nowISO();
+      changed = true;
+      fired++;
+    } catch (err) {
+      console.warn('Notification failed', err);
+    }
+  }
+
+  // prune notified keys older than 14 days
+  const pruneCutoff = nowMs - 14 * 24 * 60 * 60 * 1000;
+  for (const [k, v] of Object.entries(notified)) {
+    const t = new Date(v).getTime();
+    if (Number.isNaN(t) || t < pruneCutoff) { delete notified[k]; changed = true; }
+  }
+
+  if (changed) {
+    state.settings.notifiedReminderKeys = notified;
+    await saveSetting('notifiedReminderKeys', notified);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Daily Review                                                       */
+/* ------------------------------------------------------------------ */
+function openReview(type) {
+  const today = todayISO();
+  state.reviewDraft = { type, date: today, notes: '', priorities: ['', '', ''], reschedule: '' };
+  // load existing review for today/type
+  const existing = state.reviews.find((r) => r.date === today && r.type === type);
+  if (existing) {
+    state.reviewDraft.notes = existing.notes || '';
+    state.reviewDraft.priorities = Array.isArray(existing.priorities) ? [...existing.priorities, '', '', ''].slice(0,3) : ['', '', ''];
+    state.reviewDraft.reschedule = existing.reschedule || '';
+  }
+  document.getElementById('reviewModalTitle').textContent = type === 'morning' ? 'Morning review' : 'End of day review';
+  document.getElementById('reviewModalSubtitle').textContent = type === 'morning'
+    ? 'Plan your day and focus on what matters most.'
+    : 'Wrap up your day and prepare for tomorrow.';
+
+  const tasks = activeTasks();
+  const dueToday = tasks.filter(isTaskActive).filter((t) => isToday(t.dueDate));
+  const overdue = tasks.filter(isTaskActive).filter((t) => t.dueDate && isOverdue(t.dueDate));
+  const followupsDue = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate)));
+  const completedToday = state.tasks.filter((t) => t.status === 'Done' && t.completedAt && toISODate(new Date(t.completedAt)) === today);
+  const unfinishedToday = tasks.filter(isTaskActive).filter((t) => isToday(t.dueDate) || isOverdue(t.dueDate));
+
+  let html = '';
+  if (type === 'morning') {
+    html += reviewSection('Due today', dueToday, (t) => `${t.title}`, (t) => t.priority);
+    html += reviewSection('Overdue', overdue, (t) => t.title, (t) => t.dueDate ? fmtDate(t.dueDate) : '');
+    html += reviewSection('Follow-ups due', followupsDue, (f) => f.title, (f) => f.companyName || '');
+    html += `
+      <div class="review-section">
+        <div class="review-section-title">🎯 Three most important tasks</div>
+        <div class="form-group"><input type="text" class="input" id="reviewPriority1" placeholder="1. Most important task" value="${escapeAttr(state.reviewDraft.priorities[0] || '')}"></div>
+        <div class="form-group"><input type="text" class="input" id="reviewPriority2" placeholder="2. Second priority" value="${escapeAttr(state.reviewDraft.priorities[1] || '')}"></div>
+        <div class="form-group" style="margin-bottom:0;"><input type="text" class="input" id="reviewPriority3" placeholder="3. Third priority" value="${escapeAttr(state.reviewDraft.priorities[2] || '')}"></div>
+      </div>`;
+  } else {
+    html += reviewSection('Completed today', completedToday, (t) => t.title, (t) => t.priority);
+    html += reviewSection('Still unfinished (today/overdue)', unfinishedToday, (t) => t.title, (t) => t.dueDate ? fmtDate(t.dueDate) : 'No due date');
+    html += reviewSection('Follow-ups to schedule/check', followupsDue, (f) => f.title, (f) => f.nextFollowUpDate ? fmtDate(f.nextFollowUpDate) : '');
+    html += `
+      <div class="review-section">
+        <div class="review-section-title">📅 Tasks to reschedule / carry forward</div>
+        <textarea class="input input-textarea" id="reviewReschedule" rows="3" placeholder="Which tasks should move to tomorrow or another day?">${escapeHTML(state.reviewDraft.reschedule || '')}</textarea>
+      </div>`;
+  }
+
+  html += `
+    <div class="review-section review-note-area">
+      <div class="review-section-title">📝 Notes</div>
+      <textarea class="input input-textarea" id="reviewNotes" rows="4" placeholder="${type === 'morning' ? 'Anything to keep in mind today?' : 'How did today go? Anything to remember?'}">${escapeHTML(state.reviewDraft.notes || '')}</textarea>
+    </div>`;
+
+  document.getElementById('reviewModalBody').innerHTML = html;
+  openModal('reviewModal');
+}
+
+function reviewSection(title, items, getTitle, getMeta) {
+  return `
+    <div class="review-section">
+      <div class="review-section-title">${escapeHTML(title)} <span class="pill pill-gray" style="margin-left:auto;">${items.length}</span></div>
+      ${items.length ? `<div class="review-list">${items.slice(0, 8).map((item) => `
+        <div class="review-item">
+          <span class="review-item-title">${escapeHTML(String(getTitle(item) || ''))}</span>
+          <span class="review-item-meta">${escapeHTML(String(getMeta(item) || ''))}</span>
+        </div>`).join('')}${items.length > 8 ? `<div class="form-hint">+${items.length - 8} more</div>` : ''}</div>` : `<div class="review-empty">Nothing here.</div>`}
+    </div>`;
+}
+
+async function saveReview() {
+  const type = state.reviewDraft.type;
+  const date = state.reviewDraft.date || todayISO();
+  const notes = document.getElementById('reviewNotes')?.value.trim() || '';
+  const priorities = [
+    document.getElementById('reviewPriority1')?.value.trim() || '',
+    document.getElementById('reviewPriority2')?.value.trim() || '',
+    document.getElementById('reviewPriority3')?.value.trim() || '',
+  ];
+  const reschedule = document.getElementById('reviewReschedule')?.value.trim() || '';
+  const existing = state.reviews.find((r) => r.date === date && r.type === type);
+  const record = {
+    id: existing ? existing.id : uid(),
+    date,
+    type,
+    notes,
+    priorities,
+    reschedule,
+    createdAt: existing ? existing.createdAt : nowISO(),
+    updatedAt: nowISO(),
+  };
+  await dbPut('reviews', record);
+  await logActivity('system', record.id, 'review', `Saved ${type === 'morning' ? 'morning' : 'end of day'} review`, date);
+  await loadAll();
+  closeModal('reviewModal');
+  showToast('Review saved.', 'success');
+}
+/* ------------------------------------------------------------------ */
+/* Service worker / PWA                                               */
+/* ------------------------------------------------------------------ */
+let deferredInstallPrompt = null;
+
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  // Service workers require http/https. file:// won't work.
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch((err) => {
+      console.warn('Service worker registration failed:', err);
+    });
+  });
+}
+
+function handleInstallPrompt() {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    showInstallButton();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    hideInstallButton();
+  });
+}
+
+function showInstallButton() {
+  // Add a small install button in settings/about area dynamically
+  const aboutPanel = Array.from(document.querySelectorAll('.settings-panel')).find((p) => p.textContent.includes('About'));
+  if (!aboutPanel || document.getElementById('btnInstallApp')) return;
+  const body = aboutPanel.querySelector('.panel-body');
+  if (!body) return;
+  const wrap = document.createElement('div');
+  wrap.style.marginTop = '14px';
+  wrap.innerHTML = `<button class="btn-secondary" id="btnInstallApp">Install app</button>`;
+  body.appendChild(wrap);
+  document.getElementById('btnInstallApp').addEventListener('click', async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    try { await deferredInstallPrompt.userChoice; } catch {}
+    deferredInstallPrompt = null;
+    hideInstallButton();
+  });
+}
+
+function hideInstallButton() {
+  const btn = document.getElementById('btnInstallApp');
+  if (btn) btn.remove();
+}
