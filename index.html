@@ -34,6 +34,10 @@
       </div>
 
       <nav class="nav" id="mainNav" aria-label="Main navigation">
+        <button class="nav-item" data-page="projects">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></span>
+          <span class="nav-label" data-i18n="Project Track">Project Track</span>
+        </button>
         <button class="nav-item active" data-page="dashboard">
           <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span>
           <span class="nav-label" data-i18n="Dashboard">Dashboard</span>
@@ -52,10 +56,6 @@
           <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 1 1-2.34-5.66"/><path d="M21 3v5h-5"/><path d="M12 7v5l3 2"/></svg></span>
           <span class="nav-label" data-i18n="Follow-ups">Follow-ups</span>
           <span class="nav-badge" id="badgeFollowups"></span>
-        </button>
-        <button class="nav-item" data-page="projects">
-          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></span>
-          <span class="nav-label" data-i18n="Projects">Projects</span>
         </button>
         <button class="nav-item" data-page="documents">
           <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"/><path d="M14 2v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
@@ -200,6 +200,22 @@
                 <p class="stat-label" data-i18n="Completed">Completed</p>
                 <p class="stat-value" id="statCompleted">0</p>
               </div>
+            </div>
+          </div>
+
+          <div class="panel pt-dash-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Perlu dilakukan / dicek</h2>
+                <p class="panel-subtitle">Langkah berikutnya untuk setiap project yang belum selesai</p>
+              </div>
+              <div class="pt-dash-panel-actions">
+                <span class="pill pill-amber" id="dashProjectActionsCount">0</span>
+                <button class="btn-ghost btn-sm" data-goto="projects">Lihat semua di Project Track</button>
+              </div>
+            </div>
+            <div class="panel-body" id="dashProjectActionsList">
+              <div class="empty-state small"><p>Belum ada project aktif yang perlu dicek.</p></div>
             </div>
           </div>
 
@@ -518,24 +534,36 @@
           </div>
         </section>
 
-        <!-- PROJECTS -->
+        <!-- PROJECT TRACK -->
         <section class="page" id="page-projects">
           <div class="page-header-row">
             <div>
-              <p class="page-subtitle">Group related tasks and track progress across bigger initiatives.</p>
+              <p class="page-subtitle">Lacak alur setiap project dari TO turun, rekrutmen, dokumen, sampai penerbangan. Progress dan langkah berikutnya terlihat otomatis.</p>
             </div>
             <div class="page-header-actions">
               <button class="btn-primary" id="btnNewProject">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-                <span>New project</span>
+                <span>Project baru</span>
               </button>
+            </div>
+          </div>
+          <div class="panel pt-hero-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Perlu dilakukan / dicek</h2>
+                <p class="panel-subtitle">Project aktif yang menunggu langkah berikutnya — klik untuk membuka alur project</p>
+              </div>
+              <span class="pill pill-amber" id="projectActionCount">0</span>
+            </div>
+            <div class="panel-body" id="projectActionList">
+              <div class="empty-state small"><p>Belum ada project aktif yang perlu dicek.</p></div>
             </div>
           </div>
           <div class="filters-bar">
             <div class="filters-left">
               <div class="search-inline">
                 <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
-                <input type="search" id="projectSearch" class="input" placeholder="Search projects...">
+                <input type="search" id="projectSearch" class="input" placeholder="Cari project, perusahaan, TO...">
               </div>
               <select id="projectFilterStatus" class="input input-select">
                 <option value="active">Active</option>
@@ -545,6 +573,20 @@
                 <option value="On Hold">On Hold</option>
                 <option value="Completed">Completed</option>
                 <option value="Cancelled">Cancelled</option>
+              </select>
+              <select id="projectFilterRecruitment" class="input input-select" aria-label="Filter jenis rekrutmen">
+                <option value="all">Semua jenis rekrutmen</option>
+                <option value="Magang">Magang</option>
+                <option value="Ikusei Shuro">Ikusei Shuro</option>
+                <option value="TG">TG</option>
+              </select>
+              <select id="projectFilterStage" class="input input-select" aria-label="Filter tahap saat ini">
+                <option value="all">Semua tahap</option>
+                <option value="Rekrutmen">Rekrutmen</option>
+                <option value="Dokumen">Dokumen</option>
+                <option value="Penerbangan">Penerbangan</option>
+                <option value="selesai">Selesai</option>
+                <option value="belum_alur">Belum ada alur</option>
               </select>
             </div>
           </div>
@@ -1115,6 +1157,20 @@
               </div>
             </div>
 
+            <div class="panel settings-panel" style="grid-column: 1 / -1;">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Project workflow</h2>
+                  <p class="panel-subtitle">Template alur untuk project baru. Project yang sudah ada menyimpan salinan alurnya sendiri; perubahan template tidak mengubah project lama.</p>
+                </div>
+                <button class="btn-secondary btn-sm" id="btnAddWorkflowStep">+ Tambah langkah</button>
+              </div>
+              <div class="panel-body">
+                <div id="workflowTemplateList" class="wf-admin-list"></div>
+                <p class="form-hint mt-8">Setiap langkah punya tanggal aktual dan checkbox. Atur "Berlaku untuk" untuk langkah khusus TG atau Non-TG. Deadline SIM dihitung otomatis 3 bulan sebelum rencana keberangkatan.</p>
+              </div>
+            </div>
+
             <div class="panel settings-panel">
               <div class="panel-header">
                 <div>
@@ -1177,6 +1233,10 @@
 
     <!-- Mobile bottom nav -->
     <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation">
+      <button class="mobile-nav-item" data-page="projects">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg>
+        <span data-i18n="Project Track">Project</span>
+      </button>
       <button class="mobile-nav-item active" data-page="dashboard">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>
         <span data-i18n="Home">Home</span>
@@ -1353,6 +1413,7 @@
           <div class="subtask-list" id="subtaskList"></div>
           <div class="subtask-add-row">
             <input type="text" id="newSubtaskInput" class="input" placeholder="Add a subtask..." >
+            <input type="date" id="newSubtaskDueDate" class="input subtask-date-input" aria-label="Subtask due date" title="Due date">
             <button class="btn-secondary" id="btnAddSubtask">Add</button>
           </div>
           <p class="form-hint">Completing all subtasks does not auto-complete the main task.</p>
@@ -1490,11 +1551,11 @@
 
   <!-- PROJECT MODAL -->
   <div class="modal-overlay" id="projectModal">
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
       <div class="modal-header">
         <div>
           <h2 class="modal-title" id="projectModalTitle">New project</h2>
-          <p class="modal-subtitle">Group related tasks and track progress.</p>
+          <p class="modal-subtitle">Project Track — alur rekrutmen sampai penerbangan.</p>
         </div>
         <button class="icon-btn modal-close" data-close-modal="projectModal" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -1503,23 +1564,38 @@
       <div class="modal-body">
         <input type="hidden" id="projectId">
         <div class="form-group">
-          <label class="form-label" for="projectName">Project name <span class="req">*</span></label>
-          <input type="text" id="projectName" class="input" placeholder="Project name">
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="projectDescription">Description</label>
-          <textarea id="projectDescription" class="input input-textarea" rows="3" placeholder="What is this project about?"></textarea>
+          <label class="form-label" for="projectRecruitmentType">Jenis rekrutmen <span class="req">*</span></label>
+          <select id="projectRecruitmentType" class="input input-select" required>
+            <option value="Magang" selected>Magang</option>
+            <option value="Ikusei Shuro">Ikusei Shuro</option>
+            <option value="TG">TG</option>
+          </select>
+          <p class="form-hint">Menentukan langkah wajib: Surat Rekomendasi untuk Magang/Ikusei Shuro, E-KTKLN untuk TG.</p>
         </div>
         <div class="form-row">
           <div class="form-group">
-            <label class="form-label" for="projectStatus">Status</label>
-            <select id="projectStatus" class="input input-select">
-              <option value="Planning">Planning</option>
-              <option value="Active">Active</option>
-              <option value="On Hold">On Hold</option>
-              <option value="Completed">Completed</option>
-              <option value="Cancelled">Cancelled</option>
-            </select>
+            <label class="form-label" for="projectCompanyName">Nama perusahaan</label>
+            <input type="text" id="projectCompanyName" class="input" placeholder="Contoh: PT Maju Bersama" autocomplete="off">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="projectToDate">Tanggal turun TO</label>
+            <input type="date" id="projectToDate" class="input">
+          </div>
+        </div>
+        <label class="checkbox-row pt-kumiai-check">
+          <input type="checkbox" id="projectKumiai">
+          <span>Project Kumiai (tambahkan prefix <strong>[Kumiai]</strong> pada judul)</span>
+        </label>
+        <div class="form-group">
+          <label class="form-label" for="projectName">Project name <span class="req">*</span></label>
+          <input type="text" id="projectName" class="input" placeholder="[Kumiai] Nama perusahaan — tanggal turun TO">
+          <p class="form-hint">Judul dibuat otomatis dari Kumiai + nama perusahaan + tanggal turun TO. Bisa diedit manual.</p>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="projectDepartureDate">Rencana keberangkatan</label>
+            <input type="date" id="projectDepartureDate" class="input">
+            <p class="form-hint">Opsional — sinkron dengan langkah Kontrak Turun dan dipakai untuk deadline SIM (3 bulan sebelum berangkat).</p>
           </div>
           <div class="form-group">
             <label class="form-label" for="projectPriority">Priority</label>
@@ -1533,13 +1609,27 @@
         </div>
         <div class="form-row">
           <div class="form-group">
+            <label class="form-label" for="projectStatus">Status</label>
+            <select id="projectStatus" class="input input-select">
+              <option value="Planning">Planning</option>
+              <option value="Active">Active</option>
+              <option value="On Hold">On Hold</option>
+              <option value="Completed">Completed</option>
+              <option value="Cancelled">Cancelled</option>
+            </select>
+          </div>
+          <div class="form-group">
             <label class="form-label" for="projectStartDate">Start date</label>
             <input type="date" id="projectStartDate" class="input">
           </div>
-          <div class="form-group">
-            <label class="form-label" for="projectDueDate">Due date</label>
-            <input type="date" id="projectDueDate" class="input">
-          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="projectDueDate">Due date</label>
+          <input type="date" id="projectDueDate" class="input">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="projectDescription">Description</label>
+          <textarea id="projectDescription" class="input input-textarea" rows="3" placeholder="Catatan tambahan tentang project ini..."></textarea>
         </div>
         <div id="projectCustomFields" class="custom-fields-container"></div>
       </div>
@@ -1551,6 +1641,73 @@
           <button class="btn-ghost" data-close-modal="projectModal">Cancel</button>
           <button class="btn-primary" id="btnSaveProject">Save project</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WORKFLOW STEP MODAL -->
+  <div class="modal-overlay" id="workflowStepModal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="workflowStepModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="workflowStepModalTitle">Tambah langkah alur</h2>
+          <p class="modal-subtitle">Langkah ini dipakai untuk project baru yang dibuat setelahnya.</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="workflowStepModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="workflowStepIndex" value="-1">
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="workflowStepStage">Tahap <span class="req">*</span></label>
+            <select id="workflowStepStage" class="input input-select">
+              <option value="Rekrutmen">Rekrutmen</option>
+              <option value="Dokumen">Dokumen</option>
+              <option value="Penerbangan">Penerbangan</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="workflowStepGroup">Grup (opsional)</label>
+            <input type="text" id="workflowStepGroup" class="input" placeholder="Contoh: Pengurusan Dokumen">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="workflowStepLabel">Nama langkah <span class="req">*</span></label>
+          <input type="text" id="workflowStepLabel" class="input" placeholder="Contoh: Pengurusan Visa">
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="workflowStepExtra">Isian tambahan</label>
+            <select id="workflowStepExtra" class="input input-select"></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="workflowStepOnlyFor">Berlaku untuk</label>
+            <select id="workflowStepOnlyFor" class="input input-select">
+              <option value="all">Semua jenis rekrutmen</option>
+              <option value="non_tg">Non-TG (Magang &amp; Ikusei Shuro)</option>
+              <option value="tg">TG saja</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="workflowStepHint">Teks arahan / hint</label>
+          <input type="text" id="workflowStepHint" class="input" placeholder="Contoh: Visa belum jadi, cek progres ke PIC.">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="workflowStepHintAlt">Hint alternatif (opsional)</label>
+          <input type="text" id="workflowStepHintAlt" class="input" placeholder="Contoh: Surat Rekomendasi masih Proses, followup.">
+          <p class="form-hint">Dipakai saat status khusus: Surat Rekomendasi = Proses, Perbaikan = Ada, JPETS = Tidak perlu, SIM = Tidak perlu.</p>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="workflowStepWarning">Peringatan khusus (opsional)</label>
+          <input type="text" id="workflowStepWarning" class="input" placeholder="Contoh: SIM harus sudah dibuat 3 bulan sebelum keberangkatan.">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="workflowStepModal">Cancel</button>
+        <button class="btn-primary" id="btnSaveWorkflowStep">Simpan langkah</button>
       </div>
     </div>
   </div>
@@ -1964,7 +2121,7 @@
 
   <!-- Generic detail drawer (for student/project view) -->
   <div class="modal-overlay" id="detailModal">
-    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div class="modal modal-xl" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
       <div class="modal-header">
         <div>
           <h2 class="modal-title" id="detailModalTitle">Details</h2>
