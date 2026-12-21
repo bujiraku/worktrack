@@ -120,6 +120,7 @@ const DEFAULT_SETTINGS = {
   notifiedReminderKeys: {}, // { reminderKey: isoString }
   customFieldDefs: JSON.parse(JSON.stringify(DEFAULT_CUSTOM_FIELDS)),
   projectWorkflowTemplate: JSON.parse(JSON.stringify(DEFAULT_PROJECT_WORKFLOW_TEMPLATE)),
+  kumiaiList: [], // Kumiai (lembaga) names ever entered, for quick select
 };
 
 const state = {
@@ -225,7 +226,8 @@ async function loadAll() {
   ]);
   state.tasks = tasks;
   state.subtasks = subtasks;
-  state.projects = projects;
+  // Kumiai is a name (lembaga). Legacy checkbox `true` is kept as "Kumiai".
+  state.projects = projects.map((p) => ({ ...p, kumiai: getProjectKumiai(p) }));
   state.documents = documents;
   state.docChecklists = docChecklists;
   state.students = students;
@@ -264,6 +266,8 @@ async function loadAll() {
   } else {
     s.projectWorkflowTemplate = s.projectWorkflowTemplate.map(normalizeWorkflowTemplateStep).filter(Boolean);
   }
+  // Normalize saved Kumiai name list (backward compatible)
+  s.kumiaiList = normalizeKumiaiList(s.kumiaiList);
   state.settings = s;
 }
 
@@ -365,7 +369,15 @@ function bindEvents() {
   document.getElementById('projectRecruitmentType')?.addEventListener('change', updateProjectNamePreview);
   document.getElementById('projectCompanyName')?.addEventListener('input', updateProjectNamePreview);
   document.getElementById('projectToDate')?.addEventListener('change', updateProjectNamePreview);
-  document.getElementById('projectKumiai')?.addEventListener('change', updateProjectNamePreview);
+  document.getElementById('projectKumiai')?.addEventListener('input', updateProjectNamePreview);
+  setupComboInput({
+    inputId: 'projectKumiai',
+    menuId: 'projectKumiaiMenu',
+    toggleId: 'projectKumiaiToggle',
+    getOptions: getKumiaiOptions,
+    createLabel: 'Buat Kumiai baru',
+    emptyText: 'Belum ada Kumiai tersimpan. Ketik nama baru untuk membuat.',
+  });
   document.getElementById('projectName')?.addEventListener('input', (e) => { state._projectNameTouched = e.target.value.trim() !== ''; });
   // Project workflow template settings
   document.getElementById('btnAddWorkflowStep')?.addEventListener('click', () => openWorkflowStepModal());
@@ -2180,6 +2192,41 @@ function getRecruitmentType(p) {
   return p && RECRUITMENT_TYPES.includes(p.recruitmentType) ? p.recruitmentType : 'Magang';
 }
 
+function getProjectKumiai(p) {
+  if (!p) return '';
+  if (typeof p.kumiai === 'string') return p.kumiai.trim();
+  if (p.kumiai === true) return 'Kumiai'; // legacy checkbox value from earlier version
+  return '';
+}
+
+function normalizeKumiaiList(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of (Array.isArray(list) ? list : [])) {
+    const name = String(raw || '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+  }
+  return out;
+}
+
+function getKumiaiOptions() {
+  const fromProjects = state.projects.map((p) => getProjectKumiai(p));
+  return normalizeKumiaiList([...(state.settings.kumiaiList || []), ...fromProjects])
+    .sort((a, b) => a.localeCompare(b, 'id', { sensitivity: 'base' }));
+}
+
+async function rememberKumiaiName(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return;
+  const list = normalizeKumiaiList([...(state.settings.kumiaiList || []), clean]);
+  state.settings.kumiaiList = list;
+  await dbPut('settings', { key: 'kumiaiList', value: list });
+}
+
 function recruitmentTypePill(p) {
   const type = getRecruitmentType(p);
   const cls = type === 'TG' ? 'pill-amber' : (type === 'Ikusei Shuro' ? 'pill-violet' : 'pill-blue');
@@ -2450,8 +2497,8 @@ function renderProjectActionList(containerId, { limit = 8 } = {}) {
 }
 
 function buildProjectTitle({ kumiai, companyName, toDate }) {
-  let base = '';
-  if (kumiai) base = '[Kumiai]';
+  const kumiaiName = String(kumiai || '').trim();
+  let base = kumiaiName ? `[${kumiaiName}]` : '';
   const company = String(companyName || '').trim();
   if (company) base += (base ? ' ' : '') + company;
   const parts = [];
@@ -2468,10 +2515,121 @@ function updateProjectNamePreview() {
   const companyEl = document.getElementById('projectCompanyName');
   const toDateEl = document.getElementById('projectToDate');
   nameEl.value = buildProjectTitle({
-    kumiai: kumiaiEl ? kumiaiEl.checked : false,
+    kumiai: kumiaiEl ? kumiaiEl.value : '',
     companyName: companyEl ? companyEl.value : '',
     toDate: toDateEl ? toDateEl.value : '',
   });
+}
+
+/* Combobox: text input + searchable select of previously used values (e.g. Kumiai). */
+const comboControllers = {};
+
+function setupComboInput({ inputId, menuId, toggleId, getOptions, createLabel = 'Buat baru', emptyText = 'Belum ada pilihan tersimpan.' }) {
+  const input = document.getElementById(inputId);
+  const menu = document.getElementById(menuId);
+  const toggle = document.getElementById(toggleId);
+  if (!input || !menu) return null;
+  const wrap = input.closest('.combo-wrap') || menu.parentElement;
+  let activeIndex = -1;
+  let items = [];
+  let isOpen = false;
+
+  const normalize = (s) => String(s || '').trim();
+  const filter = (query) => {
+    const q = normalize(query).toLowerCase();
+    const opts = normalizeKumiaiList(getOptions ? getOptions() : []);
+    return opts
+      .filter((o) => !q || o.toLowerCase().includes(q))
+      .sort((a, b) => a.localeCompare(b, 'id', { sensitivity: 'base' }));
+  };
+  const updateActive = () => {
+    menu.querySelectorAll('.combo-option').forEach((el) => {
+      const idx = Number(el.getAttribute('data-combo-index'));
+      const active = idx === activeIndex;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    const activeEl = menu.querySelector('.combo-option.active');
+    if (activeEl && activeEl.scrollIntoView) activeEl.scrollIntoView({ block: 'nearest' });
+  };
+  const close = () => {
+    if (!isOpen) return;
+    isOpen = false;
+    menu.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    activeIndex = -1;
+  };
+  const render = () => {
+    const query = normalize(input.value);
+    items = filter(query);
+    const exact = items.some((o) => o.toLowerCase() === query.toLowerCase());
+    const showCreate = !!query && !exact;
+    let html = '';
+    if (items.length) {
+      html += items.map((o, i) => `<button type="button" class="combo-option ${i === activeIndex ? 'active' : ''}" data-combo-index="${i}" role="option" aria-selected="${i === activeIndex}">${escapeHTML(o)}</button>`).join('');
+    }
+    if (showCreate) {
+      html += `<button type="button" class="combo-option combo-create" data-combo-create="1" role="option" aria-selected="false"><span>＋ ${escapeHTML(createLabel)}:</span> <strong>${escapeHTML(query)}</strong></button>`;
+    }
+    if (!html) html = `<div class="combo-empty">${escapeHTML(emptyText)}</div>`;
+    menu.innerHTML = html;
+    menu.hidden = false;
+    isOpen = true;
+    input.setAttribute('aria-expanded', 'true');
+  };
+  const open = () => render();
+  const choose = (value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    close();
+    input.focus();
+  };
+  input.addEventListener('focus', open);
+  input.addEventListener('click', open);
+  input.addEventListener('input', () => { activeIndex = -1; render(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) render();
+      if (items.length) { activeIndex = (activeIndex + 1) % items.length; updateActive(); }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!isOpen) render();
+      if (items.length) { activeIndex = (activeIndex - 1 + items.length) % items.length; updateActive(); }
+    } else if (e.key === 'Enter') {
+      if (isOpen) {
+        e.preventDefault();
+        if (activeIndex >= 0 && items[activeIndex]) choose(items[activeIndex]);
+        else close();
+      }
+    } else if (e.key === 'Escape') {
+      if (isOpen) { e.preventDefault(); e.stopPropagation(); close(); }
+    } else if (e.key === 'Tab') {
+      close();
+    }
+  });
+  toggle?.addEventListener('click', () => {
+    if (isOpen) close();
+    else { input.focus(); render(); }
+  });
+  menu.addEventListener('mousedown', (e) => e.preventDefault());
+  menu.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-combo-index]');
+    if (opt) { choose(items[Number(opt.getAttribute('data-combo-index'))]); return; }
+    const create = e.target.closest('[data-combo-create]');
+    if (create) {
+      input.value = normalize(input.value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      close();
+      input.focus();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (isOpen && wrap && !wrap.contains(e.target)) close();
+  });
+  const controller = { close, refresh: () => { if (isOpen) render(); } };
+  comboControllers[inputId] = controller;
+  return controller;
 }
 
 function simWarningHTML(project, step) {
@@ -2560,7 +2718,7 @@ function renderProjectDetailBody(id, { preserveScroll = false } = {}) {
       <div class="pt-detail-badges">
         ${recruitmentTypePill(p)}
         ${statusPill(p.status)}
-        ${p.kumiai ? '<span class="pill pill-slate">Kumiai</span>' : ''}
+        ${getProjectKumiai(p) ? `<span class="pill pill-slate" title="Kumiai">Kumiai: ${escapeHTML(getProjectKumiai(p))}</span>` : ''}
         <span class="pill pill-gray">Prioritas: ${escapeHTML(p.priority || 'Medium')}</span>
       </div>
       <div class="pt-detail-progress">
@@ -2818,7 +2976,7 @@ function renderProjects() {
   const container = document.getElementById('projectList');
   let list = [...state.projects];
   const q = (state.projectFilters.search || '').trim().toLowerCase();
-  if (q) list = list.filter((p) => [p.name, p.companyName, p.description, getRecruitmentType(p), p.toDate].filter(Boolean).join(' ').toLowerCase().includes(q));
+  if (q) list = list.filter((p) => [p.name, p.companyName, getProjectKumiai(p), p.description, getRecruitmentType(p), p.toDate].filter(Boolean).join(' ').toLowerCase().includes(q));
   const st = state.projectFilters.status;
   if (st === 'active') list = list.filter((p) => p.status === 'Planning' || p.status === 'Active' || p.status === 'On Hold');
   else if (st && st !== 'all') list = list.filter((p) => p.status === st);
@@ -2870,7 +3028,7 @@ function renderProjects() {
             <div class="pt-card-badges">
               ${recruitmentTypePill(p)}
               ${statusPill(p.status)}
-              ${p.kumiai ? '<span class="pill pill-slate">Kumiai</span>' : ''}
+              ${getProjectKumiai(p) ? `<span class="pill pill-slate" title="Kumiai">Kumiai: ${escapeHTML(getProjectKumiai(p))}</span>` : ''}
               ${info.currentStage ? `<span class="pill pill-slate">Tahap ${escapeHTML(info.currentStage)}</span>` : ''}
             </div>
             <div class="project-name">${escapeHTML(p.name)}</div>
@@ -2920,7 +3078,8 @@ function openProjectModal(id = null) {
   document.getElementById('projectStartDate').value = '';
   document.getElementById('projectDueDate').value = '';
   document.getElementById('projectRecruitmentType').value = 'Magang';
-  document.getElementById('projectKumiai').checked = false;
+  document.getElementById('projectKumiai').value = '';
+  comboControllers.projectKumiai?.close();
   document.getElementById('projectCompanyName').value = '';
   document.getElementById('projectToDate').value = '';
   document.getElementById('projectDepartureDate').value = '';
@@ -2933,13 +3092,14 @@ function openProjectModal(id = null) {
     document.getElementById('projectModalTitle').textContent = 'Edit project';
     document.getElementById('projectId').value = p.id;
     document.getElementById('projectRecruitmentType').value = getRecruitmentType(p);
-    document.getElementById('projectKumiai').checked = !!p.kumiai;
+    const kumiaiName = getProjectKumiai(p);
+    document.getElementById('projectKumiai').value = kumiaiName;
     document.getElementById('projectCompanyName').value = p.companyName || '';
     document.getElementById('projectToDate').value = p.toDate || '';
     document.getElementById('projectDepartureDate').value = p.departureDate || '';
     document.getElementById('projectName').value = p.name || '';
     // Keep a manually customized title unless it still matches the auto-generated pattern.
-    const autoTitle = buildProjectTitle({ kumiai: !!p.kumiai, companyName: p.companyName || '', toDate: p.toDate || '' });
+    const autoTitle = buildProjectTitle({ kumiai: kumiaiName, companyName: p.companyName || '', toDate: p.toDate || '' });
     state._projectNameTouched = !(autoTitle && p.name === autoTitle);
     document.getElementById('projectDescription').value = p.description || '';
     document.getElementById('projectStatus').value = p.status || 'Planning';
@@ -2970,7 +3130,7 @@ async function saveProject() {
     dueDate: document.getElementById('projectDueDate').value || '',
     priority: document.getElementById('projectPriority').value || 'Medium',
     recruitmentType,
-    kumiai: document.getElementById('projectKumiai').checked,
+    kumiai: document.getElementById('projectKumiai').value.trim(),
     companyName: document.getElementById('projectCompanyName').value.trim(),
     toDate: document.getElementById('projectToDate').value || '',
     departureDate: document.getElementById('projectDepartureDate').value || '',
@@ -2988,6 +3148,7 @@ async function saveProject() {
   }
   // Editing a legacy project without workflow keeps it without workflow so the user can apply the template explicitly.
   await dbPut('projects', p);
+  await rememberKumiaiName(p.kumiai);
   await logActivity('project', p.id, existing ? 'updated' : 'created', existing ? `Updated project "${p.name}"` : `Created project "${p.name}"`);
   await loadAll();
   closeModal('projectModal');

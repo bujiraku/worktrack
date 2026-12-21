@@ -1572,6 +1572,17 @@
           </select>
           <p class="form-hint">Menentukan langkah wajib: Surat Rekomendasi untuk Magang/Ikusei Shuro, E-KTKLN untuk TG.</p>
         </div>
+        <div class="form-group">
+          <label class="form-label" for="projectKumiai">Kumiai</label>
+          <div class="combo-wrap">
+            <input type="text" id="projectKumiai" class="input combo-input" placeholder="Cari atau ketik nama Kumiai..." autocomplete="off" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="projectKumiaiMenu">
+            <button type="button" class="combo-toggle" id="projectKumiaiToggle" aria-label="Pilih Kumiai yang pernah diisi" tabindex="-1">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="combo-menu" id="projectKumiaiMenu" role="listbox" hidden></div>
+          </div>
+          <p class="form-hint">Nama lembaga yang menjembatani ke perusahaan. Pilih dari yang pernah diisi atau ketik nama baru — judul otomatis memakai prefix <strong>[Nama Kumiai]</strong>.</p>
+        </div>
         <div class="form-row">
           <div class="form-group">
             <label class="form-label" for="projectCompanyName">Nama perusahaan</label>
@@ -1582,14 +1593,10 @@
             <input type="date" id="projectToDate" class="input">
           </div>
         </div>
-        <label class="checkbox-row pt-kumiai-check">
-          <input type="checkbox" id="projectKumiai">
-          <span>Project Kumiai (tambahkan prefix <strong>[Kumiai]</strong> pada judul)</span>
-        </label>
         <div class="form-group">
           <label class="form-label" for="projectName">Project name <span class="req">*</span></label>
-          <input type="text" id="projectName" class="input" placeholder="[Kumiai] Nama perusahaan — tanggal turun TO">
-          <p class="form-hint">Judul dibuat otomatis dari Kumiai + nama perusahaan + tanggal turun TO. Bisa diedit manual.</p>
+          <input type="text" id="projectName" class="input" placeholder="[Nama Kumiai] Nama perusahaan — tanggal turun TO">
+          <p class="form-hint">Judul dibuat otomatis dari nama Kumiai + nama perusahaan + tanggal turun TO. Bisa diedit manual.</p>
         </div>
         <div class="form-row">
           <div class="form-group">
