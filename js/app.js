@@ -59,7 +59,8 @@ const RECRUITMENT_TYPES = ['Magang', 'Ikusei Shuro', 'TG'];
 const WORKFLOW_STAGES = ['Rekrutmen', 'Dokumen', 'Penerbangan'];
 const SIM_TYPES = ['SIM A', 'SIM B', 'SIM C', 'SIM Internasional'];
 const DEFAULT_SIM_WARNING = 'SIM harus sudah dibuat 3 bulan sebelum keberangkatan.';
-const WORKFLOW_EXTRA_TYPES = ['none', 'kontrak', 'sim', 'surat_rekomendasi', 'jpets', 'perbaikan', 'resi'];
+const PROJECT_TRACK_VERSION = 2;
+const WORKFLOW_EXTRA_TYPES = ['none', 'kontrak', 'sim', 'surat_rekomendasi', 'jpets', 'perbaikan', 'resi', 'deadline', 'wawancara', 'kandidat'];
 const WORKFLOW_EXTRA_LABELS = {
   none: 'Tidak ada',
   kontrak: 'Rencana keberangkatan (Kontrak Turun)',
@@ -68,22 +69,26 @@ const WORKFLOW_EXTRA_LABELS = {
   jpets: 'JPETS (Perlu/Tidak perlu)',
   perbaikan: 'Perbaikan (Ada/Tidak)',
   resi: 'Nomor resi',
+  deadline: 'Deadline (tanggal)',
+  wawancara: 'Tanggal wawancara',
+  kandidat: 'Daftar kandidat lulus',
 };
 const DEFAULT_PROJECT_WORKFLOW_TEMPLATE = [
   // Rekrutmen (7)
   { id: 'wf_to_turun', stage: 'Rekrutmen', group: '', key: 'to_turun', label: 'TO Turun', extraType: 'none', onlyFor: [], hint: 'TO belum turun, konfirmasi ke Kumiai.', hintAlt: '', warning: '' },
   { id: 'wf_terjemah_to', stage: 'Rekrutmen', group: '', key: 'terjemah_to', label: 'Terjemah TO', extraType: 'none', onlyFor: [], hint: 'TO belum diterjemahkan, segera terjemahkan.', hintAlt: '', warning: '' },
   { id: 'wf_rekrutmen', stage: 'Rekrutmen', group: '', key: 'rekrutmen', label: 'Rekrutmen', extraType: 'none', onlyFor: [], hint: 'Rekrutmen kandidat belum selesai, lanjutkan pencarian kandidat.', hintAlt: '', warning: '' },
-  { id: 'wf_kirim_data_kandidat', stage: 'Rekrutmen', group: '', key: 'kirim_data_kandidat', label: 'Kirim Data Kandidat', extraType: 'none', onlyFor: [], hint: 'Data kandidat belum dikirim, followup ke tim rekrutmen.', hintAlt: '', warning: '' },
-  { id: 'wf_wawancara', stage: 'Rekrutmen', group: '', key: 'wawancara', label: 'Wawancara', extraType: 'none', onlyFor: [], hint: 'Wawancara kandidat belum selesai, cek jadwal wawancara.', hintAlt: '', warning: '' },
-  { id: 'wf_pengumuman', stage: 'Rekrutmen', group: '', key: 'pengumuman', label: 'Pengumuman', extraType: 'none', onlyFor: [], hint: 'Pengumuman hasil belum keluar, followup ke Kumiai.', hintAlt: '', warning: '' },
+  { id: 'wf_kirim_data_kandidat', stage: 'Rekrutmen', group: '', key: 'kirim_data_kandidat', label: 'Kirim Data Kandidat', extraType: 'deadline', onlyFor: [], hint: 'Data kandidat belum dikirim, followup ke tim rekrutmen.', hintAlt: '', warning: '' },
+  { id: 'wf_wawancara', stage: 'Rekrutmen', group: '', key: 'wawancara', label: 'Wawancara', extraType: 'wawancara', onlyFor: [], hint: 'Wawancara kandidat belum selesai, cek jadwal wawancara.', hintAlt: '', warning: '' },
+  { id: 'wf_pengumuman', stage: 'Rekrutmen', group: '', key: 'pengumuman', label: 'Pengumuman', extraType: 'kandidat', onlyFor: [], hint: 'Pengumuman hasil belum keluar, followup ke Kumiai.', hintAlt: '', warning: '' },
   { id: 'wf_sim', stage: 'Rekrutmen', group: '', key: 'sim', label: 'SIM', extraType: 'sim', onlyFor: [], hint: 'Belum dicek apakah kandidat perlu SIM dan jenisnya.', hintAlt: 'SIM tidak perlu dibuat — konfirmasi lalu centang selesai.', warning: DEFAULT_SIM_WARNING },
-  // Dokumen (16)
+  // Dokumen (17)
   { id: 'wf_kontrak_turun', stage: 'Dokumen', group: '', key: 'kontrak_turun', label: 'Kontrak Turun', extraType: 'kontrak', onlyFor: [], hint: 'Kontrak kerja belum turun, followup ke Kumiai.', hintAlt: '', warning: '' },
   { id: 'wf_surat_rekomendasi', stage: 'Dokumen', group: 'Pengurusan Dokumen', key: 'surat_rekomendasi', label: 'Surat Rekomendasi', extraType: 'surat_rekomendasi', onlyFor: ['Magang', 'Ikusei Shuro'], hint: 'Surat Rekomendasi belum diurus, segera proses.', hintAlt: 'Surat Rekomendasi masih Proses, followup ke pihak terkait.', warning: '' },
   { id: 'wf_ttd_kontrak', stage: 'Dokumen', group: 'Pengurusan Dokumen', key: 'ttd_kontrak', label: 'TTD Kontrak', extraType: 'none', onlyFor: [], hint: 'Kontrak belum ditandatangani, segera proses TTD.', hintAlt: '', warning: '' },
+  { id: 'wf_paspor', stage: 'Dokumen', group: 'Pengurusan Dokumen', key: 'paspor', label: 'Paspor', extraType: 'none', onlyFor: [], hint: 'Paspor belum diurus, segera proses.', hintAlt: '', warning: '' },
+  { id: 'wf_jpets', stage: 'Dokumen', group: 'Pengurusan Dokumen', key: 'jpets', label: 'JPETS', extraType: 'jpets', onlyFor: [], hint: 'JPETS perlu diurus, segera proses.', hintAlt: 'JPETS tidak perlu — pastikan sudah dikonfirmasi.', warning: '' },
   { id: 'wf_double_check', stage: 'Dokumen', group: 'Pengurusan Dokumen', key: 'double_check', label: 'Double Check', extraType: 'none', onlyFor: [], hint: 'Dokumen belum di-double check, periksa kembali.', hintAlt: '', warning: '' },
-  { id: 'wf_jpets', stage: 'Dokumen', group: '', key: 'jpets', label: 'JPETS', extraType: 'jpets', onlyFor: [], hint: 'JPETS perlu diurus, segera proses.', hintAlt: 'JPETS tidak perlu — pastikan sudah dikonfirmasi.', warning: '' },
   { id: 'wf_kirim_scan', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'kirim_scan', label: 'Kirim Scan', extraType: 'none', onlyFor: [], hint: 'Scan dokumen belum dikirim, segera kirim.', hintAlt: '', warning: '' },
   { id: 'wf_perbaikan', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'perbaikan', label: 'Perbaikan', extraType: 'perbaikan', onlyFor: [], hint: 'Perbaikan dokumen belum selesai, cek ke tim.', hintAlt: 'Ada perbaikan dokumen, segera lengkapi.', warning: '' },
   { id: 'wf_kirim_dokumen_asli', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'kirim_dokumen_asli', label: 'Kirim Dokumen Asli', extraType: 'none', onlyFor: [], hint: 'Dokumen asli belum dikirim, segera kirim.', hintAlt: '', warning: '' },
@@ -121,6 +126,7 @@ const DEFAULT_SETTINGS = {
   customFieldDefs: JSON.parse(JSON.stringify(DEFAULT_CUSTOM_FIELDS)),
   projectWorkflowTemplate: JSON.parse(JSON.stringify(DEFAULT_PROJECT_WORKFLOW_TEMPLATE)),
   kumiaiList: [], // Kumiai (lembaga) names ever entered, for quick select
+  projectTrackVersion: 1, // bumped to 2 after workflow migration
 };
 
 const state = {
@@ -154,6 +160,7 @@ const state = {
   confirmResolver: null,
   _openProjectId: null,
   _projectDetailStage: 'all',
+  _projectExpandedSteps: new Set(),
   _projectNameTouched: false,
   _editingWorkflowStepIndex: null,
   reviewDraft: { type: 'morning', date: todayISO(), notes: '', priorities: ['', '', ''], reschedule: '' },
@@ -169,6 +176,8 @@ async function init() {
     await openDB();
     await ensureDefaults();
     await loadAll();
+    const migrated = await migrateProjectTrackData();
+    if (migrated) await loadAll();
     bindEvents();
     applyTheme();
     applySettingsToUI();
@@ -227,7 +236,11 @@ async function loadAll() {
   state.tasks = tasks;
   state.subtasks = subtasks;
   // Kumiai is a name (lembaga). Legacy checkbox `true` is kept as "Kumiai".
-  state.projects = projects.map((p) => ({ ...p, kumiai: getProjectKumiai(p) }));
+  state.projects = projects.map((p) => ({
+    ...p,
+    kumiai: getProjectKumiai(p),
+    workflow: Array.isArray(p.workflow) ? p.workflow.map(normalizeProjectWorkflowStep).filter(Boolean) : [],
+  }));
   state.documents = documents;
   state.docChecklists = docChecklists;
   state.students = students;
@@ -519,6 +532,7 @@ function bindEvents() {
   // Project Track detail actions (delegated; detail modal is outside mainContent)
   document.getElementById('detailModalBody').addEventListener('click', onDetailModalClick);
   document.getElementById('detailModalBody').addEventListener('change', onDetailModalChange);
+  document.getElementById('detailModalBody').addEventListener('keydown', onDetailModalKeydown);
 }
 
 function isFormField(el) {
@@ -2182,10 +2196,152 @@ function normalizeWorkflowTemplateStep(step) {
   };
 }
 
+function normalizeProjectWorkflowStep(step) {
+  if (!step || typeof step !== 'object') return null;
+  const stage = WORKFLOW_STAGES.includes(step.stage) ? step.stage : WORKFLOW_STAGES[0];
+  const extraType = WORKFLOW_EXTRA_TYPES.includes(step.extraType) ? step.extraType : 'none';
+  const label = String(step.label || '').trim() || 'Langkah';
+  const candidates = Array.isArray(step.candidates)
+    ? step.candidates
+      .filter((c) => c && c.id && String(c.name || '').trim())
+      .map((c) => ({
+        id: String(c.id),
+        name: String(c.name).trim(),
+        studentId: String(c.studentId || ''),
+        addedAt: String(c.addedAt || ''),
+      }))
+    : [];
+  return {
+    id: String(step.id || `pt_${uid()}`),
+    stage,
+    group: String(step.group || '').trim(),
+    key: String(step.key || slugifyKey(label) || `step_${uid()}`),
+    label,
+    extraType,
+    onlyFor: Array.isArray(step.onlyFor) ? step.onlyFor.filter((t) => RECRUITMENT_TYPES.includes(t)) : [],
+    hint: typeof step.hint === 'string' ? step.hint : '',
+    hintAlt: typeof step.hintAlt === 'string' ? step.hintAlt : '',
+    warning: typeof step.warning === 'string' ? step.warning : '',
+    done: !!step.done,
+    date: String(step.date || ''),
+    value: String(step.value || ''),
+    notes: String(step.notes || ''),
+    deadline: String(step.deadline || ''),
+    interviewDate: String(step.interviewDate || ''),
+    candidates,
+  };
+}
+
 function getProjectWorkflowTemplate() {
   const raw = state.settings && state.settings.projectWorkflowTemplate;
   const list = Array.isArray(raw) ? raw : DEFAULT_PROJECT_WORKFLOW_TEMPLATE;
   return list.map(normalizeWorkflowTemplateStep).filter(Boolean);
+}
+
+/* Project Track v2 migration: Paspor step, JPETS reorder, and new step fields. */
+function migrateTemplateSteps(list) {
+  const steps = list.map((s) => normalizeWorkflowTemplateStep(s)).filter(Boolean);
+  const byKey = (k) => steps.find((s) => s.key === k);
+
+  if (!byKey('paspor')) {
+    const def = DEFAULT_PROJECT_WORKFLOW_TEMPLATE.find((s) => s.key === 'paspor');
+    const paspor = def ? normalizeWorkflowTemplateStep(JSON.parse(JSON.stringify(def))) : null;
+    if (paspor) {
+      const anchor = byKey('ttd_kontrak') || byKey('surat_rekomendasi') || byKey('kontrak_turun');
+      if (anchor) steps.splice(steps.indexOf(anchor) + 1, 0, paspor);
+      else steps.push(paspor);
+    }
+  }
+
+  const jpetsIdx = steps.findIndex((s) => s.key === 'jpets');
+  if (jpetsIdx >= 0) {
+    const [jpets] = steps.splice(jpetsIdx, 1);
+    const pasporIdx = steps.findIndex((s) => s.key === 'paspor');
+    if (pasporIdx >= 0) steps.splice(pasporIdx + 1, 0, jpets);
+    else steps.push(jpets);
+  }
+
+  const setExtra = (key, extraType) => { const s = byKey(key); if (s) s.extraType = extraType; };
+  setExtra('kirim_data_kandidat', 'deadline');
+  setExtra('wawancara', 'wawancara');
+  setExtra('pengumuman', 'kandidat');
+  const paspor = byKey('paspor');
+  if (paspor) paspor.group = 'Pengurusan Dokumen';
+  const jpets = byKey('jpets');
+  if (jpets) jpets.group = 'Pengurusan Dokumen';
+  return steps;
+}
+
+function migrateProjectWorkflow(workflow, { addMissing = false } = {}) {
+  let steps = (Array.isArray(workflow) ? workflow : []).map((s) => normalizeProjectWorkflowStep(s)).filter(Boolean);
+  const template = getProjectWorkflowTemplate();
+  const templateByKey = new Map(template.map((s) => [s.key, s]));
+
+  for (const s of steps) {
+    const t = templateByKey.get(s.key);
+    if (!t) continue;
+    if (['kirim_data_kandidat', 'wawancara', 'pengumuman'].includes(s.key)) s.extraType = t.extraType;
+    if (s.key === 'jpets' || s.key === 'paspor') s.group = t.group;
+    if (!s.hint && t.hint) s.hint = t.hint;
+  }
+
+  if (addMissing) {
+    if (!steps.some((s) => s.key === 'paspor')) {
+      const t = templateByKey.get('paspor') || DEFAULT_PROJECT_WORKFLOW_TEMPLATE.find((s) => s.key === 'paspor');
+      if (t) {
+        const paspor = normalizeProjectWorkflowStep({
+          id: `pt_${uid()}`,
+          stage: t.stage,
+          group: t.group,
+          key: t.key,
+          label: t.label,
+          extraType: t.extraType,
+          onlyFor: t.onlyFor,
+          hint: t.hint,
+          hintAlt: t.hintAlt,
+          warning: t.warning,
+          done: false,
+          date: '',
+          value: '',
+          notes: '',
+        });
+        const anchorIdx = steps.findIndex((s) => s.key === 'ttd_kontrak');
+        if (anchorIdx >= 0) steps.splice(anchorIdx + 1, 0, paspor);
+        else steps.push(paspor);
+      }
+    }
+    const jpetsIdx = steps.findIndex((s) => s.key === 'jpets');
+    const pasporIdx = steps.findIndex((s) => s.key === 'paspor');
+    if (jpetsIdx >= 0 && pasporIdx >= 0 && jpetsIdx !== pasporIdx + 1) {
+      const [jpets] = steps.splice(jpetsIdx, 1);
+      const newPasporIdx = steps.findIndex((s) => s.key === 'paspor');
+      steps.splice(newPasporIdx + 1, 0, jpets);
+    }
+  }
+
+  return steps.map((s) => normalizeProjectWorkflowStep(s)).filter(Boolean);
+}
+
+async function migrateProjectTrackData() {
+  const version = Number(state.settings.projectTrackVersion) || 1;
+  if (version >= PROJECT_TRACK_VERSION) return false;
+
+  const template = migrateTemplateSteps(getProjectWorkflowTemplate());
+  state.settings.projectWorkflowTemplate = template;
+  await dbPut('settings', { key: 'projectWorkflowTemplate', value: template });
+
+  const activeStatuses = ['Planning', 'Active', 'On Hold'];
+  for (const p of state.projects) {
+    if (!Array.isArray(p.workflow) || !p.workflow.length) continue;
+    const next = migrateProjectWorkflow(p.workflow, { addMissing: activeStatuses.includes(p.status) });
+    if (JSON.stringify(next) !== JSON.stringify(p.workflow)) {
+      p.workflow = next;
+      await dbPut('projects', p);
+    }
+  }
+
+  await dbPut('settings', { key: 'projectTrackVersion', value: PROJECT_TRACK_VERSION });
+  return true;
 }
 
 function getRecruitmentType(p) {
@@ -2282,6 +2438,9 @@ function buildWorkflowForProject(project) {
     date: '',
     value: '',
     notes: '',
+    deadline: '',
+    interviewDate: '',
+    candidates: [],
   }));
   const toStep = steps.find((s) => s.key === 'to_turun');
   if (toStep && project.toDate) { toStep.done = true; toStep.date = project.toDate; }
@@ -2376,9 +2535,199 @@ function getSimWarning(project, step = null) {
   return { show: needsSim && !done && active, needsSim, done, value, departureDate, deadline, daysLeft, level, step: simStep };
 }
 
+function getDeadlineInfo(dateStr) {
+  const d = parseDateInput(dateStr);
+  if (!d) return { has: false, level: 'none', daysLeft: null, label: '' };
+  const daysLeft = diffDays(d, new Date());
+  let level = 'ok';
+  if (daysLeft < 0) level = 'overdue';
+  else if (daysLeft <= 2) level = 'urgent';
+  else if (daysLeft <= 7) level = 'soon';
+  const label = daysLeft < 0
+    ? `Terlambat ${Math.abs(daysLeft)} hari`
+    : (daysLeft === 0 ? 'Hari ini' : `${daysLeft} hari lagi`);
+  return { has: true, level, daysLeft, label };
+}
+
+function deadlineBadgeHTML(dateStr, { short = false } = {}) {
+  const info = getDeadlineInfo(dateStr);
+  if (!info.has) return '';
+  const dateLabel = fmtDate(dateStr);
+  const text = short ? info.label : `Deadline: ${dateLabel} · ${info.label}`;
+  return `<span class="pt-deadline-badge ${info.level}" title="Deadline ${escapeAttr(dateLabel)}">⏰ ${escapeHTML(text)}</span>`;
+}
+
+function getStepSummaryExtra(project, step) {
+  const val = step.value || '';
+  switch (step.extraType) {
+    case 'sim': return val ? `SIM: ${val}` : '';
+    case 'surat_rekomendasi': return val ? `Surat Rek: ${val}` : '';
+    case 'jpets': return val ? `JPETS: ${val}` : '';
+    case 'perbaikan': return val ? `Perbaikan: ${val}` : '';
+    case 'resi': return val ? `Resi: ${val}` : '';
+    case 'kontrak': return project.departureDate ? `Berangkat: ${fmtDate(project.departureDate)}` : '';
+    case 'deadline': return step.deadline ? `Deadline: ${fmtDate(step.deadline)}` : '';
+    case 'wawancara': return step.interviewDate ? `Wawancara: ${fmtDate(step.interviewDate)}` : '';
+    case 'kandidat': {
+      const n = (step.candidates || []).length;
+      return n ? `${n} kandidat lulus` : '';
+    }
+    default: return '';
+  }
+}
+
+function getCandidateStudent(candidate) {
+  if (!candidate || !candidate.studentId) return null;
+  return state.students.find((s) => s.id === candidate.studentId) || null;
+}
+
+function getCandidateStatus(candidate) {
+  const student = getCandidateStudent(candidate);
+  return student && student.status === 'Cancelled' ? 'Cancelled' : 'Active';
+}
+
+function getStagePct(counts) {
+  return counts && counts.total ? Math.round((counts.done / counts.total) * 100) : 0;
+}
+
+function getStagePctSummary(info) {
+  if (!info || !info.hasWorkflow) return '';
+  const short = { Rekrutmen: 'R', Dokumen: 'D', Penerbangan: 'P' };
+  return WORKFLOW_STAGES.map((st) => {
+    const counts = info.stageCounts[st] || { done: 0, total: 0 };
+    return `${short[st] || st.slice(0, 1)} ${getStagePct(counts)}%`;
+  }).join(' · ');
+}
+
+function getNextDeadlineStep(project) {
+  const type = getRecruitmentType(project);
+  const wf = project && Array.isArray(project.workflow) ? project.workflow : [];
+  return wf.find((s) => isStepApplicable(s, type) && !s.done && s.extraType === 'deadline' && s.deadline) || null;
+}
+
+function deadlineCardChip(project) {
+  const step = getNextDeadlineStep(project);
+  if (!step) return '';
+  const info = getDeadlineInfo(step.deadline);
+  if (!info.has) return '';
+  return `<span class="pt-deadline-chip ${info.level}" title="Deadline ${escapeAttr(fmtDate(step.deadline))}">⏰ ${escapeHTML(step.label)}: ${escapeHTML(info.label)}</span>`;
+}
+
+function findStudentByNameCompany(name, company) {
+  const n = String(name || '').trim().toLowerCase();
+  const c = String(company || '').trim().toLowerCase();
+  return state.students.find((s) => String(s.name || '').trim().toLowerCase() === n && String(s.companyName || '').trim().toLowerCase() === c) || null;
+}
+
+async function addCandidateToStep(project, step, rawName) {
+  const name = String(rawName || '').trim();
+  if (!name) { showToast('Nama kandidat wajib diisi.', 'error'); return; }
+  if ((step.candidates || []).some((c) => String(c.name || '').trim().toLowerCase() === name.toLowerCase())) {
+    showToast('Kandidat sudah ada di daftar.', 'error');
+    return;
+  }
+  const company = project.companyName || '';
+  let student = findStudentByNameCompany(name, company);
+  if (!student) {
+    const now = nowISO();
+    const stages = getStages();
+    student = {
+      id: uid(),
+      name,
+      internalCode: '',
+      companyName: company,
+      jobCategory: '',
+      programType: getRecruitmentType(project),
+      currentStage: stages[0] || '',
+      status: 'Active',
+      notes: `Kandidat lulus dari project: ${project.name}`,
+      createdAt: now,
+      updatedAt: now,
+      customFields: {},
+    };
+    await dbPut('students', student);
+    await logActivity('student', student.id, 'created', `Added student "${name}" from project "${project.name}"`);
+  }
+  const candidate = { id: `cand_${uid()}`, name, studentId: student.id, addedAt: nowISO() };
+  step.candidates = [...(step.candidates || []), candidate];
+  await persistProjectChange(project, { toast: true, message: `${name} ditambahkan ke Students.` });
+  await loadAll();
+  renderAll();
+  if (state._openProjectId === project.id && document.getElementById('detailModal').classList.contains('show')) {
+    renderProjectDetailBody(project.id, { preserveScroll: true });
+  }
+}
+
+async function toggleCandidateStatus(project, step, candidate) {
+  const student = getCandidateStudent(candidate);
+  if (!student) { showToast('Data siswa kandidat tidak ditemukan.', 'error'); return; }
+  const next = student.status === 'Cancelled' ? 'Active' : 'Cancelled';
+  const prev = student.status || 'Active';
+  student.status = next;
+  student.updatedAt = nowISO();
+  await dbPut('students', student);
+  await logActivity('student', student.id, 'status_changed', `Student "${student.name}" status: ${next}`, `${prev} → ${next}`);
+  await loadAll();
+  renderAll();
+  if (state._openProjectId === project.id && document.getElementById('detailModal').classList.contains('show')) {
+    renderProjectDetailBody(project.id, { preserveScroll: true });
+  }
+  showToast(`Status kandidat: ${next}.`, 'success');
+}
+
+async function removeCandidateFromStep(project, step, candidate) {
+  const student = getCandidateStudent(candidate);
+  const ok = await confirmDialog({
+    title: 'Hapus kandidat?',
+    message: `Hapus "${candidate.name}" dari daftar kandidat lulus?${student ? ' Data siswa juga akan dihapus dan tautan task/dokumennya dilepas.' : ''}`,
+    okText: 'Hapus',
+    danger: true,
+  });
+  if (!ok) return;
+  if (student) {
+    for (const t of state.tasks.filter((t) => t.studentId === student.id)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+    for (const d of state.documents.filter((d) => d.studentId === student.id)) { d.studentId = ''; await dbPut('documents', d); }
+    await dbDelete('students', student.id);
+    await logActivity('student', student.id, 'deleted', `Deleted student "${student.name}" (removed from project candidate list)`);
+  }
+  step.candidates = (step.candidates || []).filter((c) => c.id !== candidate.id);
+  project.updatedAt = nowISO();
+  await dbPut('projects', project);
+  await loadAll();
+  renderAll();
+  if (state._openProjectId === project.id && document.getElementById('detailModal').classList.contains('show')) {
+    renderProjectDetailBody(project.id, { preserveScroll: true });
+  }
+  showToast('Kandidat dihapus.', 'success');
+}
+
 function getStepHint(step, project) {
   const fallback = `Langkah "${step && step.label ? step.label : 'ini'}" belum selesai, segera proses.`;
   if (!step) return fallback;
+  if (step.extraType === 'deadline') {
+    const base = step.hint || fallback;
+    if (!step.deadline) return base;
+    const d = getDeadlineInfo(step.deadline);
+    if (d.level === 'overdue') return `Deadline kirim data kandidat sudah lewat ${Math.abs(d.daysLeft)} hari (batas ${fmtDate(step.deadline)}). Segera kirim.`;
+    if (d.level === 'urgent' || d.level === 'soon') {
+      const when = d.daysLeft === 0 ? 'hari ini' : `tinggal ${d.daysLeft} hari`;
+      return `Deadline kirim data kandidat ${when} (batas ${fmtDate(step.deadline)}). Segera kirim.`;
+    }
+    return `${base} Deadline: ${fmtDate(step.deadline)} (${d.label}).`;
+  }
+  if (step.extraType === 'wawancara') {
+    const base = step.hint || fallback;
+    if (!step.interviewDate) return base;
+    const d = getDeadlineInfo(step.interviewDate);
+    if (d.level === 'overdue') return `Jadwal wawancara sudah lewat (${fmtDate(step.interviewDate)}). Cek hasil wawancara.`;
+    if (d.daysLeft === 0) return `Wawancara dijadwalkan hari ini (${fmtDate(step.interviewDate)}).`;
+    return `${base} Jadwal wawancara: ${fmtDate(step.interviewDate)} (${d.label}).`;
+  }
+  if (step.extraType === 'kandidat') {
+    const n = (step.candidates || []).length;
+    const base = step.hint || fallback;
+    return n ? `${base} ${n} kandidat lulus sudah dicatat.` : base;
+  }
   if (step.extraType === 'sim') {
     const value = step.value || '';
     if (SIM_TYPES.includes(value)) {
@@ -2478,6 +2827,8 @@ function renderProjectActionList(containerId, { limit = 8 } = {}) {
   el.innerHTML = `<div class="pt-action-list">${visible.map(({ project: p, info }) => {
     const stale = info.staleDays > 7 ? `Belum update ${info.staleDays} hari` : '';
     const pct = Math.max(0, Math.min(100, info.pct));
+    const deadlineChip = deadlineCardChip(p);
+    const stagePcts = getStagePctSummary(info);
     return `
       <div class="pt-action-item" data-open-project="${p.id}" role="button" tabindex="0">
         <div class="pt-action-main">
@@ -2485,9 +2836,10 @@ function renderProjectActionList(containerId, { limit = 8 } = {}) {
             <span class="pt-action-title">${escapeHTML(p.name)}</span>
             ${recruitmentTypePill(p)}
             ${p.toDate ? `<span class="pt-action-date">TO ${escapeHTML(fmtDate(p.toDate))}</span>` : ''}
+            ${deadlineChip}
             ${stale ? `<span class="pt-stale">🕒 ${escapeHTML(stale)}</span>` : ''}
           </div>
-          <div class="pt-action-meta">${info.pct}% · ${escapeHTML(info.statusText)}${p.companyName ? ` · ${escapeHTML(p.companyName)}` : ''}</div>
+          <div class="pt-action-meta">${info.pct}% · ${escapeHTML(info.statusText)}${p.companyName ? ` · ${escapeHTML(p.companyName)}` : ''}${stagePcts ? ` · ${escapeHTML(stagePcts)}` : ''}</div>
           <div class="progress-bar pt-action-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
           <div class="pt-action-hint">→ ${escapeHTML(info.hint)}</div>
         </div>
@@ -2649,6 +3001,25 @@ function simWarningHTML(project, step) {
   return `<div class="pt-sim-warning ${w.level}"><span class="pt-sim-warning-icon">⚠</span><div><div class="pt-sim-warning-rule">${escapeHTML(rule)}</div><div class="pt-sim-warning-detail">${detail}</div></div></div>`;
 }
 
+function renderCandidatesBlock(p, step) {
+  const list = Array.isArray(step.candidates) ? step.candidates : [];
+  return `<div class="pt-candidates-wrap">
+    <div class="pt-candidates-head"><span>Kandidat lulus</span><span class="pt-candidates-count">${list.length}</span></div>
+    ${list.length ? `<div class="pt-candidate-list">${list.map((c) => {
+      const status = getCandidateStatus(c);
+      return `<div class="pt-candidate-row">
+        <button type="button" class="pt-candidate-name" ${c.studentId ? `data-open-student="${escapeAttr(c.studentId)}"` : 'disabled'} title="Buka data siswa">${escapeHTML(c.name)}</button>
+        <button type="button" class="pill ${status === 'Cancelled' ? 'pill-red' : 'pill-green'} pt-candidate-status" data-pt-candidate-status="${escapeAttr(c.id)}" data-step-id="${escapeAttr(step.id)}" title="Klik untuk ubah status Active/Cancelled">${status}</button>
+        <button type="button" class="icon-btn pt-candidate-remove" data-pt-candidate-remove="${escapeAttr(c.id)}" data-step-id="${escapeAttr(step.id)}" title="Hapus kandidat" aria-label="Hapus kandidat">✕</button>
+      </div>`;
+    }).join('')}</div>` : '<div class="pt-candidate-empty">Belum ada kandidat lulus.</div>'}
+    <div class="pt-candidate-add">
+      <input type="text" class="input pt-input" data-pt-candidate-input="${escapeAttr(step.id)}" placeholder="Nama kandidat lulus">
+      <button type="button" class="btn-secondary btn-sm" data-pt-candidate-add="${escapeAttr(step.id)}">Tambah</button>
+    </div>
+  </div>`;
+}
+
 function renderProjectStepHTML(p, step, applicable, simWarn) {
   const badges = [];
   if (!applicable) badges.push(`<span class="pill pill-slate">Tidak perlu untuk ${escapeHTML(getRecruitmentType(p))}</span>`);
@@ -2664,9 +3035,29 @@ function renderProjectStepHTML(p, step, applicable, simWarn) {
       </div>
     </div>`;
   }
+
+  // Completed steps collapse to one line until the user expands them.
+  const isExpanded = state._projectExpandedSteps.has(step.id);
+  if (step.done && !isExpanded) {
+    const extraText = getStepSummaryExtra(p, step);
+    const notesText = String(step.notes || '').trim();
+    return `<div class="pt-step done collapsed" data-step-id="${escapeAttr(step.id)}">
+      <button class="pt-check checked" data-pt-toggle="${escapeAttr(step.id)}" aria-label="Tandai belum selesai" aria-pressed="true"><svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="2"><path d="m1 5 3 3 7-7"/></svg></button>
+      <button type="button" class="pt-step-summary" data-pt-expand="${escapeAttr(step.id)}" aria-expanded="false" title="Klik untuk buka detail langkah">
+        <span class="pt-step-label">${escapeHTML(step.label)}</span>
+        ${badges.join('')}
+        ${step.date ? `<span class="pt-step-summary-date">${escapeHTML(fmtDate(step.date))}</span>` : ''}
+        ${extraText ? `<span class="pt-step-summary-extra">${escapeHTML(extraText)}</span>` : ''}
+        ${notesText ? `<span class="pt-step-summary-notes" title="${escapeAttr(notesText)}">${escapeHTML(notesText)}</span>` : ''}
+        <span class="pt-expand-icon" aria-hidden="true">▾</span>
+      </button>
+    </div>`;
+  }
+
   const val = step.value || '';
   const hint = step.done ? '' : `<div class="pt-step-hint">${escapeHTML(getStepHint(step, p))}</div>`;
   let extra = '';
+  let extraBadge = '';
   if (step.extraType === 'sim') {
     const opts = ['SIM A', 'SIM B', 'SIM C', 'SIM Internasional', 'Tidak perlu'];
     extra = `<div class="pt-field"><label>Jenis SIM</label><select class="input input-select pt-input" data-pt-value="${escapeAttr(step.id)}"><option value="">Belum dipilih</option>${opts.map((o) => `<option value="${o}" ${val === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
@@ -2683,19 +3074,44 @@ function renderProjectStepHTML(p, step, applicable, simWarn) {
     extra = `<div class="pt-field"><label>No. resi</label><input type="text" class="input pt-input" data-pt-value="${escapeAttr(step.id)}" value="${escapeAttr(val)}" placeholder="No. resi"></div>`;
   } else if (step.extraType === 'kontrak') {
     extra = `<div class="pt-field"><label>Rencana keberangkatan</label><input type="date" class="input pt-input" data-pt-departure="${escapeAttr(p.id)}" value="${escapeAttr(p.departureDate || '')}"></div>`;
+  } else if (step.extraType === 'deadline') {
+    extra = `<div class="pt-field"><label>Deadline kirim data</label><input type="date" class="input pt-input" data-pt-deadline="${escapeAttr(step.id)}" value="${escapeAttr(step.deadline || '')}"></div>`;
+    if (step.deadline) extraBadge = deadlineBadgeHTML(step.deadline);
+  } else if (step.extraType === 'wawancara') {
+    extra = `<div class="pt-field"><label>Tanggal wawancara</label><input type="date" class="input pt-input" data-pt-interview="${escapeAttr(step.id)}" value="${escapeAttr(step.interviewDate || '')}"></div>`;
+    if (step.interviewDate) {
+      const d = getDeadlineInfo(step.interviewDate);
+      extraBadge = `<span class="pt-interview-badge ${d.level}" title="Jadwal wawancara">📅 Wawancara: ${escapeHTML(fmtDate(step.interviewDate))}</span>`;
+    }
+  }
+
+  let tone = '';
+  if (!step.done) {
+    if (step.extraType === 'deadline' && step.deadline) {
+      tone = `deadline-${getDeadlineInfo(step.deadline).level}`;
+    } else if (step.extraType === 'wawancara' && step.interviewDate) {
+      const d = getDeadlineInfo(step.interviewDate);
+      if (d.level !== 'ok') tone = `deadline-${d.level}`;
+    }
   }
   const warning = step.extraType === 'sim' ? simWarningHTML(p, step) : '';
-  return `<div class="pt-step ${step.done ? 'done' : ''}" data-step-id="${escapeAttr(step.id)}">
+  const candidates = step.extraType === 'kandidat' ? renderCandidatesBlock(p, step) : '';
+  return `<div class="pt-step ${step.done ? 'done expanded' : ''} ${tone}" data-step-id="${escapeAttr(step.id)}">
     <button class="pt-check ${step.done ? 'checked' : ''}" data-pt-toggle="${escapeAttr(step.id)}" aria-label="${step.done ? 'Tandai belum selesai' : 'Tandai selesai'}" aria-pressed="${step.done ? 'true' : 'false'}">${step.done ? '<svg width="12" height="10" viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="2"><path d="m1 5 3 3 7-7"/></svg>' : ''}</button>
     <div class="pt-step-main">
-      <div class="pt-step-label-row"><span class="pt-step-label">${escapeHTML(step.label)}</span>${badges.join('')}</div>
+      <div class="pt-step-label-row">
+        <span class="pt-step-label">${escapeHTML(step.label)}</span>${badges.join('')}
+        ${step.done ? `<button type="button" class="pt-step-collapse" data-pt-expand="${escapeAttr(step.id)}" aria-expanded="true" title="Ringkas langkah">▴ Ringkas</button>` : ''}
+      </div>
       ${hint}
+      ${extraBadge ? `<div class="pt-step-badges">${extraBadge}</div>` : ''}
       ${warning}
     </div>
     <div class="pt-step-controls">
       <div class="pt-field"><label>Tanggal aktual</label><input type="date" class="input pt-input" data-pt-date="${escapeAttr(step.id)}" value="${escapeAttr(step.date || '')}"></div>
       ${extra}
     </div>
+    ${candidates}
     <div class="pt-step-notes-row"><input type="text" class="input pt-input pt-notes-input" data-pt-notes="${escapeAttr(step.id)}" value="${escapeAttr(step.notes || '')}" placeholder="Catatan langkah ini..."></div>
   </div>`;
 }
@@ -2725,6 +3141,11 @@ function renderProjectDetailBody(id, { preserveScroll = false } = {}) {
         <div class="pt-detail-progress-head"><strong>${info.pct}%</strong><span>${escapeHTML(info.statusText)}</span></div>
         <div class="progress-bar progress-bar-lg"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
         <div class="pt-detail-progress-sub">${info.hasWorkflow ? `${info.done}/${info.total} langkah berlaku selesai` : (info.total ? `${info.done}/${info.total} task selesai` : 'Belum ada alur / task')}</div>
+        ${info.hasWorkflow ? `<div class="pt-stage-mini-bars">${WORKFLOW_STAGES.map((st) => {
+          const counts = info.stageCounts[st] || { done: 0, total: 0 };
+          const pctStage = getStagePct(counts);
+          return `<div class="pt-mini-bar" title="${escapeAttr(st)}: ${counts.done}/${counts.total} langkah (${pctStage}%)"><span class="pt-mini-bar-label">${escapeHTML(st)}</span><div class="progress-bar pt-mini-bar-track"><div class="progress-bar-fill ${pctStage >= 100 && counts.total > 0 ? 'green' : ''}" style="width:${pctStage}%"></div></div><span class="pt-mini-bar-pct">${pctStage}%</span></div>`;
+        }).join('')}</div>` : ''}
       </div>
       <div class="pt-next-box ${p.status === 'Completed' || p.status === 'Cancelled' ? 'muted' : ''}">
         <div class="pt-next-label">Perlu dilakukan / dicek</div>
@@ -2750,14 +3171,18 @@ function renderProjectDetailBody(id, { preserveScroll = false } = {}) {
         <button class="btn-primary" data-pt-apply-template="${p.id}">Terapkan template alur</button>
       </div>`;
   } else {
-    const tab = (key, label, counts) => `<button class="pt-stage-tab ${activeStage === key ? 'active' : ''}" data-pt-stage-tab="${escapeAttr(key)}" role="tab" aria-selected="${activeStage === key}"><span>${escapeHTML(label)}</span>${counts ? `<span class="pt-stage-count">${counts.done}/${counts.total}</span>` : ''}</button>`;
+    const tab = (key, label, counts) => {
+      const c = counts || { done: 0, total: 0 };
+      const pctTab = getStagePct(c);
+      return `<button class="pt-stage-tab ${activeStage === key ? 'active' : ''}" data-pt-stage-tab="${escapeAttr(key)}" role="tab" aria-selected="${activeStage === key}" title="${c.done}/${c.total} langkah selesai"><span>${escapeHTML(label)}</span><span class="pt-stage-pct">${pctTab}%</span></button>`;
+    };
     html += `<div class="pt-stage-tabs" role="tablist">${tab('all', 'Semua', { done: info.done, total: info.total })}${WORKFLOW_STAGES.map((st) => tab(st, st, info.stageCounts[st] || { done: 0, total: 0 })).join('')}</div>`;
     const stagesToRender = activeStage === 'all' ? WORKFLOW_STAGES : WORKFLOW_STAGES.filter((st) => st === activeStage);
     for (const stage of stagesToRender) {
       const stageSteps = p.workflow.filter((s) => s.stage === stage);
       if (!stageSteps.length) continue;
       const counts = info.stageCounts[stage] || { done: 0, total: 0 };
-      html += `<section class="pt-stage-section" data-pt-stage="${escapeAttr(stage)}"><div class="pt-stage-head"><h3 class="pt-stage-title">${escapeHTML(stage)}</h3><span class="pt-stage-summary">${counts.done}/${counts.total} selesai</span></div>`;
+      html += `<section class="pt-stage-section" data-pt-stage="${escapeAttr(stage)}"><div class="pt-stage-head"><h3 class="pt-stage-title">${escapeHTML(stage)}</h3><span class="pt-stage-summary">${counts.done}/${counts.total} selesai · ${getStagePct(counts)}%</span></div>`;
       let lastGroup = '';
       for (const step of stageSteps) {
         const applicable = isStepApplicable(step, type);
@@ -2877,6 +3302,54 @@ async function onDetailModalClick(e) {
     if (body) body.scrollTop = 0;
     return;
   }
+  const expand = e.target.closest('[data-pt-expand]');
+  if (expand) {
+    e.preventDefault();
+    const stepId = expand.getAttribute('data-pt-expand');
+    if (state._projectExpandedSteps.has(stepId)) state._projectExpandedSteps.delete(stepId);
+    else state._projectExpandedSteps.add(stepId);
+    const pid = state._openProjectId;
+    if (pid) renderProjectDetailBody(pid, { preserveScroll: true });
+    return;
+  }
+  const candOpen = e.target.closest('.pt-candidate-name[data-open-student]');
+  if (candOpen) {
+    e.preventDefault();
+    openStudentDetail(candOpen.getAttribute('data-open-student'));
+    return;
+  }
+  const candAdd = e.target.closest('[data-pt-candidate-add]');
+  if (candAdd) {
+    e.preventDefault();
+    const p = getProject(state._openProjectId);
+    if (!p) return;
+    const step = getStepById(p, candAdd.getAttribute('data-pt-candidate-add'));
+    if (!step) return;
+    const wrap = candAdd.closest('.pt-candidate-add');
+    const input = wrap ? wrap.querySelector('[data-pt-candidate-input]') : null;
+    await addCandidateToStep(p, step, input ? input.value : '');
+    return;
+  }
+  const candStatus = e.target.closest('[data-pt-candidate-status]');
+  if (candStatus) {
+    e.preventDefault();
+    const p = getProject(state._openProjectId);
+    if (!p) return;
+    const step = getStepById(p, candStatus.getAttribute('data-step-id'));
+    const candidate = step && (step.candidates || []).find((c) => c.id === candStatus.getAttribute('data-pt-candidate-status'));
+    if (step && candidate) await toggleCandidateStatus(p, step, candidate);
+    return;
+  }
+  const candRemove = e.target.closest('[data-pt-candidate-remove]');
+  if (candRemove) {
+    e.preventDefault();
+    const p = getProject(state._openProjectId);
+    if (!p) return;
+    const step = getStepById(p, candRemove.getAttribute('data-step-id'));
+    const candidate = step && (step.candidates || []).find((c) => c.id === candRemove.getAttribute('data-pt-candidate-remove'));
+    if (step && candidate) await removeCandidateFromStep(p, step, candidate);
+    return;
+  }
   const toggle = e.target.closest('[data-pt-toggle]');
   if (toggle) {
     e.preventDefault();
@@ -2960,6 +3433,26 @@ async function onDetailModalChange(e) {
     await persistProjectChange(p);
     return;
   }
+  const deadlineEl = e.target.closest('[data-pt-deadline]');
+  if (deadlineEl) {
+    const p = getProject(state._openProjectId);
+    if (!p) return;
+    const step = getStepById(p, deadlineEl.getAttribute('data-pt-deadline'));
+    if (!step) return;
+    step.deadline = deadlineEl.value || '';
+    await persistProjectChange(p);
+    return;
+  }
+  const interviewEl = e.target.closest('[data-pt-interview]');
+  if (interviewEl) {
+    const p = getProject(state._openProjectId);
+    if (!p) return;
+    const step = getStepById(p, interviewEl.getAttribute('data-pt-interview'));
+    if (!step) return;
+    step.interviewDate = interviewEl.value || '';
+    await persistProjectChange(p);
+    return;
+  }
   const notesEl = e.target.closest('[data-pt-notes]');
   if (notesEl) {
     const p = getProject(state._openProjectId);
@@ -2969,6 +3462,18 @@ async function onDetailModalChange(e) {
     step.notes = notesEl.value;
     await persistProjectChange(p);
   }
+}
+
+async function onDetailModalKeydown(e) {
+  if (e.key !== 'Enter') return;
+  const input = e.target.closest('[data-pt-candidate-input]');
+  if (!input) return;
+  e.preventDefault();
+  const p = getProject(state._openProjectId);
+  if (!p) return;
+  const step = getStepById(p, input.getAttribute('data-pt-candidate-input'));
+  if (!step) return;
+  await addCandidateToStep(p, step, input.value);
 }
 
 function renderProjects() {
@@ -3021,6 +3526,8 @@ function renderProjects() {
     const showSimFlag = simWarn.show && (simWarn.level === 'overdue' || simWarn.level === 'soon');
     const pct = Math.max(0, Math.min(100, info.pct));
     const overdue = p.dueDate && isOverdue(p.dueDate) && p.status !== 'Completed' && p.status !== 'Cancelled';
+    const deadlineChip = deadlineCardChip(p);
+    const stagePcts = getStagePctSummary(info);
     return `
       <div class="project-card pt-card" data-open-project="${p.id}" role="button" tabindex="0">
         <div class="project-card-top">
@@ -3042,6 +3549,7 @@ function renderProjects() {
           ${p.dueDate ? `<span class="${overdue ? 'meta-overdue' : ''}">🎯 ${escapeHTML(fmtDate(p.dueDate))}${overdue ? ' (overdue)' : ''}</span>` : ''}
           ${stale ? `<span class="pt-stale">🕒 ${escapeHTML(stale)}</span>` : ''}
         </div>
+        ${deadlineChip ? `<div class="pt-card-deadline-row">${deadlineChip}</div>` : ''}
         <div class="project-progress">
           <div class="project-progress-header">
             <span>${info.hasWorkflow ? `${info.done}/${info.total} langkah berlaku` : `${info.done}/${info.total} task`}</span>
@@ -3049,6 +3557,7 @@ function renderProjects() {
           </div>
           <div class="progress-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
           <div class="pt-card-status">${info.pct}% · ${escapeHTML(info.statusText)}</div>
+          ${stagePcts ? `<div class="pt-card-stage-pcts">${escapeHTML(stagePcts)}</div>` : ''}
         </div>
         <div class="pt-card-hint">
           <span class="pt-card-hint-label">Perlu dilakukan / dicek</span>
@@ -3201,6 +3710,7 @@ function openProjectDetail(id) {
   if (!p) return;
   state._openProjectId = id;
   state._projectDetailStage = 'all';
+  state._projectExpandedSteps = new Set();
   document.getElementById('detailModalTitle').textContent = p.name;
   document.getElementById('detailModalSubtitle').textContent = 'Project Track';
   renderProjectDetailBody(id);
