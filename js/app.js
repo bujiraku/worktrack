@@ -1003,13 +1003,18 @@ function getAgendaItems(daysAhead = 7) {
     const evEnd = ev.endDate || ev.date;
     if (evEnd < today || ev.date > endISO) continue;
     items.push({
-      kind: 'event', id: ev.id, date: ev.date, title: ev.title,
+      kind: 'event', id: ev.id, date: ev.date, endDate: evEnd, title: ev.title,
       meta: `Event${ev.time ? ' · ' + ev.time : ''}`,
       openAttr: `data-open-event="${escapeAttr(ev.id)}"`,
     });
   }
   for (const it of getWorkflowDateItems()) {
-    if (!inRange(it.date)) continue;
+    // Milestones (TO Turun, Keberangkatan) that already happened are history, not overdue work.
+    if (isWorkflowMilestone(it)) {
+      if (!it.date || it.date < today || it.date > endISO) continue;
+    } else if (!inRange(it.date)) {
+      continue;
+    }
     items.push({
       kind: 'workflow', id: it.projectId, date: it.date, title: it.title,
       meta: `Project · ${it.label}`,
@@ -1020,7 +1025,11 @@ function getAgendaItems(daysAhead = 7) {
   return items;
 }
 
-function agendaDateLabel(dateStr) {
+function agendaDateLabel(dateStr, { endDate = '' } = {}) {
+  const today = todayISO();
+  if (endDate && dateStr < today && endDate >= today) {
+    return endDate === today ? 'Berlangsung' : `Berlangsung s.d. ${fmtDate(endDate)}`;
+  }
   const info = getDeadlineInfo(dateStr);
   if (!info.has) return '';
   if (info.level === 'overdue') return `Terlambat ${Math.abs(info.daysLeft)}h`;
@@ -1041,7 +1050,8 @@ function renderDashAgenda() {
   }
   const today = todayISO();
   el.innerHTML = `<div class="dash-list">${items.slice(0, 12).map((it) => {
-    const overdue = it.date && isOverdue(it.date);
+    const dueRef = it.endDate || it.date;
+    const overdue = it.date && isOverdue(dueRef);
     const isTodayItem = it.date === today;
     const tone = overdue ? 'overdue' : (isTodayItem ? 'today' : '');
     return `
@@ -1052,7 +1062,7 @@ function renderDashAgenda() {
           <div class="dash-item-meta"><span>${escapeHTML(it.meta)}</span></div>
         </div>
         <div class="dash-item-side">
-          <span class="dash-agenda-date ${tone}">${escapeHTML(agendaDateLabel(it.date))}</span>
+          <span class="dash-agenda-date ${tone}">${escapeHTML(agendaDateLabel(it.date, { endDate: it.endDate || '' }))}</span>
         </div>
       </div>`;
   }).join('')}</div>${items.length > 12 ? `<div class="pt-action-more">+${items.length - 12} agenda lain — lihat di Kalender.</div>` : ''}`;
@@ -2884,6 +2894,10 @@ function getWorkflowDateItems() {
     if (sim.show && sim.deadline) add(p, 'sim', sim.deadline, 'Deadline SIM', sim.step || null);
   }
   return items;
+}
+
+function isWorkflowMilestone(it) {
+  return !!it && (it.extraType === 'to_turun' || it.extraType === 'departure');
 }
 
 const WORKFLOW_DATE_LABELS = {
@@ -5992,7 +6006,7 @@ function handleNotificationBell() {
   const overdue = activeTasks().filter((t) => t.dueDate && isOverdue(t.dueDate)).length;
   const dueToday = activeTasks().filter((t) => isToday(t.dueDate)).length;
   const fu = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate))).length;
-  const wf = getWorkflowDateItems().filter((it) => isToday(it.date) || isOverdue(it.date)).length;
+  const wf = getWorkflowDateItems().filter((it) => isToday(it.date) || (!isWorkflowMilestone(it) && isOverdue(it.date))).length;
   const parts = [];
   if (overdue) parts.push(`${overdue} overdue task(s)`);
   if (dueToday) parts.push(`${dueToday} due today`);
@@ -6325,7 +6339,7 @@ function updateNotificationDot() {
   const hasOverdue = activeTasks().some((t) => t.dueDate && isOverdue(t.dueDate));
   const hasDueToday = activeTasks().some((t) => isToday(t.dueDate));
   const hasFollowup = state.followups.some((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate)));
-  const hasWorkflow = getWorkflowDateItems().some((it) => isToday(it.date) || isOverdue(it.date));
+  const hasWorkflow = getWorkflowDateItems().some((it) => isToday(it.date) || (!isWorkflowMilestone(it) && isOverdue(it.date)));
   dot.classList.toggle('show', hasOverdue || hasDueToday || hasFollowup || hasWorkflow);
 }
 
@@ -6394,6 +6408,7 @@ async function runReminderCheck(source) {
     for (const it of getWorkflowDateItems()) {
       const due = parseDateInput(it.date);
       if (!due) continue;
+      if (isWorkflowMilestone(it) && isOverdue(it.date)) continue;
       due.setHours(9, 0, 0, 0);
       if (due.getTime() <= nowMs) {
         const keyDate = isOverdue(it.date) ? todayISO() : it.date;
