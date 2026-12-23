@@ -114,7 +114,7 @@ const DEFAULT_SETTINGS = {
   followupTypes: [...DEFAULT_FOLLOWUP_TYPES],
   followupStatuses: [...DEFAULT_FOLLOWUP_STATUSES],
   dateFormat: 'DD MMM YYYY',
-  language: 'en',
+  language: 'id',
   holidayCountry: 'none', // legacy single-select (compat)
   holidayCountries: [], // ['ID','JP']
   holidayCache: {}, // { ID: {year:{date:name}}, JP: ... } cached locally (offline-first)
@@ -185,6 +185,7 @@ async function init() {
     routeFromHash();
     registerServiceWorker();
     handleInstallPrompt();
+    requestPersistentStorage();
     runReminderCheck('startup');
     setInterval(() => runReminderCheck('interval'), 60000);
     document.addEventListener('visibilitychange', () => {
@@ -198,7 +199,7 @@ async function init() {
     setInterval(updateDashboardClock, 30000);
   } catch (err) {
     console.error('WorkTrack init failed', err);
-    showToast('Failed to initialize app. See console for details.', 'error');
+    showToast('Gagal memuat aplikasi. Lihat konsol untuk detail.', 'error');
   }
 }
 
@@ -301,7 +302,7 @@ function bindEvents() {
   document.getElementById('mainNav').addEventListener('click', onNavClick);
   document.getElementById('mobileNav').addEventListener('click', onNavClick);
   document.getElementById('brandHome').addEventListener('click', () => navigate('dashboard'));
-  document.getElementById('brandHome').addEventListener('keydown', (e) => { if (e.key === 'Enter') navigate('dashboard'); });
+  document.getElementById('brandHome').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('dashboard'); } });
 
   // Mobile sidebar
   const sidebar = document.getElementById('sidebar');
@@ -310,20 +311,36 @@ function bindEvents() {
   document.getElementById('sidebarClose').addEventListener('click', closeSidebar);
   overlay.addEventListener('click', closeSidebar);
 
-  // Quick add
-  document.getElementById('btnQuickAddTop').addEventListener('click', openQuickAdd);
-  document.getElementById('mobileQuickAdd').addEventListener('click', openQuickAdd);
-  document.getElementById('btnInboxQuickAdd').addEventListener('click', openQuickAdd);
-  document.getElementById('btnSaveQuickAdd').addEventListener('click', saveQuickAdd);
-  document.getElementById('qaTitle').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveQuickAdd(); }
-  });
+  // Topbar & mobile primary action: new project
+  document.getElementById('btnQuickAddTop').addEventListener('click', () => openProjectModal());
+  document.getElementById('mobileQuickAdd').addEventListener('click', () => openProjectModal());
+  document.getElementById('btnInboxQuickAdd').addEventListener('click', () => openTaskModal(null, { status: 'Inbox' }));
 
   // Global search
-  document.getElementById('globalSearchInput').addEventListener('keydown', (e) => {
+  const globalSearchInput = document.getElementById('globalSearchInput');
+  const globalSearchResults = document.getElementById('globalSearchResults');
+  const closeGlobalSearch = () => {
+    if (!globalSearchResults) return;
+    globalSearchResults.hidden = true;
+    globalSearchResults.innerHTML = '';
+  };
+  const runGlobalSearch = debounce((q) => {
+    renderGlobalSearchResults(q);
+  }, 180);
+  globalSearchInput.addEventListener('input', (e) => {
+    const q = e.target.value.trim();
+    if (!q) { closeGlobalSearch(); return; }
+    runGlobalSearch(q);
+  });
+  globalSearchInput.addEventListener('focus', (e) => {
+    const q = e.target.value.trim();
+    if (q) renderGlobalSearchResults(q);
+  });
+  globalSearchInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       const q = e.target.value.trim();
       if (q) {
+        closeGlobalSearch();
         state.taskFilters.search = q;
         state.taskFilters.status = 'all';
         navigate('tasks');
@@ -331,6 +348,25 @@ function bindEvents() {
         renderTasks();
       }
     }
+    if (e.key === 'Escape') { closeGlobalSearch(); globalSearchInput.blur(); }
+  });
+  if (globalSearchResults) {
+    globalSearchResults.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-search-kind]');
+      if (!btn) return;
+      const kind = btn.getAttribute('data-search-kind');
+      const id = btn.getAttribute('data-search-id');
+      closeGlobalSearch();
+      if (kind === 'task') openTaskModal(id);
+      else if (kind === 'project') openProjectDetail(id);
+      else if (kind === 'student') openStudentDetail(id);
+      else if (kind === 'document') openDocumentModal(id);
+      else if (kind === 'followup') openFollowupModal(id);
+      else if (kind === 'event') openEventModal(id);
+    });
+  }
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.global-search')) closeGlobalSearch();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === '/' && !isFormField(document.activeElement)) {
@@ -338,7 +374,21 @@ function bindEvents() {
       const g = document.getElementById('globalSearchInput');
       if (g && window.innerWidth > 720) g.focus();
     }
-    if (e.key === 'Escape') closeTopModal();
+    if (e.key === 'Tab') {
+      const openModals = [...document.querySelectorAll('.modal-overlay.show')];
+      if (openModals.length) {
+        const top = openModals[openModals.length - 1];
+        const focusables = getFocusableIn(top);
+        if (!focusables.length) { e.preventDefault(); return; }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (!top.contains(active)) { e.preventDefault(); first.focus(); return; }
+        if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+      }
+    }
+    if (e.key === 'Escape') { closeGlobalSearch(); closeTopModal(); }
   });
 
   // Tasks
@@ -395,6 +445,26 @@ function bindEvents() {
   // Project workflow template settings
   document.getElementById('btnAddWorkflowStep')?.addEventListener('click', () => openWorkflowStepModal());
   document.getElementById('btnSaveWorkflowStep')?.addEventListener('click', saveWorkflowStepFromModal);
+  document.getElementById('workflowTemplateList')?.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-wf-move-stage]');
+    if (!sel) return;
+    moveWorkflowStepToStage(Number(sel.getAttribute('data-wf-move-stage')), sel.value);
+  });
+  document.getElementById('btnApplyWorkflowTemplate')?.addEventListener('click', async () => {
+    const sel = document.getElementById('wfApplyProject');
+    const id = sel ? sel.value : '';
+    if (!id) { showToast('Pilih project aktif terlebih dahulu.', 'warning'); sel?.focus(); return; }
+    const p = getProject(id);
+    if (!p) return;
+    const ok = await confirmDialog({
+      title: 'Terapkan template alur?',
+      message: `Terapkan template alur (${getProjectWorkflowTemplate().length} langkah) ke "${p.name}"? Alur project ini akan dibuat ulang dari template; data task dan dokumen tetap aman.`,
+      okText: 'Terapkan',
+      danger: false,
+    });
+    if (!ok) return;
+    await applyWorkflowTemplateToProject(id);
+  });
 
   // Documents
   document.getElementById('btnNewDocument').addEventListener('click', () => openDocumentModal());
@@ -473,6 +543,7 @@ function bindEvents() {
   document.getElementById('btnAddFollowupStatus')?.addEventListener('click', () => addOptionItem('followupStatuses', 'newFollowupStatusName'));
   document.getElementById('newFollowupStatusName')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addOptionItem('followupStatuses', 'newFollowupStatusName'); } });
   document.getElementById('btnExportJson').addEventListener('click', exportJSON);
+  document.getElementById('btnBackupNow')?.addEventListener('click', exportJSON);
   document.getElementById('btnExportCsv').addEventListener('click', exportCSV);
   document.getElementById('btnImportJson').addEventListener('click', () => document.getElementById('importFileInput').click());
   document.getElementById('importFileInput').addEventListener('change', handleImportFile);
@@ -502,11 +573,29 @@ function bindEvents() {
   mainContent.addEventListener('click', onMainContentClick);
   mainContent.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (isFormField(e.target)) return;
+    const roleBtn = e.target.closest('[role="button"]');
+    if (roleBtn && roleBtn === e.target) {
+      e.preventDefault();
+      roleBtn.click();
+      return;
+    }
+    const gotoEl = e.target.closest('[data-goto]');
+    if (gotoEl && gotoEl === e.target) {
+      e.preventDefault();
+      gotoEl.click();
+      return;
+    }
     const openProject = e.target.closest('[data-open-project]');
     if (openProject && e.target === openProject) {
       e.preventDefault();
       openProjectDetail(openProject.getAttribute('data-open-project'));
     }
+  });
+  // Make data-goto cards keyboard accessible
+  document.querySelectorAll('.stat-card[data-goto]').forEach((el) => {
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
   });
 
   // Dashboard goto
@@ -593,8 +682,14 @@ function navigate(page) {
   if (!PAGE_TITLES[page]) page = 'dashboard';
   state.page = page;
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === `page-${page}`));
-  document.querySelectorAll('.nav-item[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === page));
-  document.querySelectorAll('.mobile-nav-item[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === page));
+  const navPage = (page === 'inbox' || page === 'recurring') ? 'tasks' : page;
+  document.querySelectorAll('.nav-item[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === navPage));
+  document.querySelectorAll('.mobile-nav-item[data-page]').forEach((btn) => btn.classList.toggle('active', btn.dataset.page === navPage));
+  document.querySelectorAll('.task-tab[data-task-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-task-tab') === page;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
   const title = t(PAGE_TITLES[page]);
   document.getElementById('pageTitle').textContent = title;
   document.getElementById('pageBreadcrumb').textContent = page === 'dashboard' ? t('Workspace') : `${t('Workspace')} / ${title}`;
@@ -637,13 +732,38 @@ function renderPage(page) {
 /* ------------------------------------------------------------------ */
 /* UI helpers                                                         */
 /* ------------------------------------------------------------------ */
-function showToast(message, type = 'info') {
+function showToast(message, type = 'info', options = {}) {
   const container = document.getElementById('toastContainer');
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.textContent = message;
+  if (options.action) el.classList.add('has-action');
+  const text = document.createElement('span');
+  text.textContent = message;
+  el.appendChild(text);
+  const duration = options.action ? (options.duration || 7000) : 3400;
+  let timer = null;
+  if (options.action && options.action.label && typeof options.action.onClick === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = options.action.label;
+    btn.addEventListener('click', () => {
+      if (timer) clearTimeout(timer);
+      el.remove();
+      options.action.onClick();
+    });
+    el.appendChild(btn);
+  }
   container.appendChild(el);
-  setTimeout(() => el.remove(), 3400);
+  timer = setTimeout(() => el.remove(), duration);
+}
+
+const modalFocusStack = [];
+
+function getFocusableIn(container) {
+  if (!container) return [];
+  const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return [...container.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0);
 }
 
 function openModal(id) {
@@ -651,20 +771,39 @@ function openModal(id) {
   if (!el) return;
   // Close other modals, except when stacking the confirm dialog above the current modal.
   document.querySelectorAll('.modal-overlay.show').forEach((m) => {
-    if (m.id !== id && id !== 'confirmModal' && m.id !== 'confirmModal') m.classList.remove('show');
+    if (m.id !== id && id !== 'confirmModal' && m.id !== 'confirmModal') {
+      m.classList.remove('show');
+      for (let i = modalFocusStack.length - 1; i >= 0; i -= 1) {
+        if (modalFocusStack[i].id === m.id) modalFocusStack.splice(i, 1);
+      }
+    }
   });
+  if (!el.classList.contains('show')) {
+    const prev = document.activeElement;
+    if (id === 'confirmModal') {
+      const top = modalFocusStack[modalFocusStack.length - 1];
+      modalFocusStack.push({ id, prev, returnTo: top ? top.prev : prev });
+    } else {
+      modalFocusStack.push({ id, prev });
+    }
+  }
   el.classList.add('show');
   document.body.style.overflow = 'hidden';
   // focus first input
   requestAnimationFrame(() => {
     const first = el.querySelector('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select');
     if (first) first.focus({ preventScroll: true });
+    else {
+      const dialog = el.querySelector('.modal');
+      if (dialog) { dialog.setAttribute('tabindex', '-1'); dialog.focus({ preventScroll: true }); }
+    }
   });
 }
 
 function closeModal(id) {
   const el = document.getElementById(id);
   if (!el) return;
+  const wasOpen = el.classList.contains('show');
   el.classList.remove('show');
   if (!document.querySelectorAll('.modal-overlay.show').length) document.body.style.overflow = '';
   if (id === 'taskModal') resetTaskModal();
@@ -672,6 +811,18 @@ function closeModal(id) {
   if (id === 'documentModal') resetDocumentModal();
   if (id === 'detailModal') state._openProjectId = null;
   if (id === 'restoreModal') { state.pendingRestore = null; document.getElementById('importFileInput').value = ''; }
+  if (wasOpen) {
+    const idx = modalFocusStack.map((m) => m.id).lastIndexOf(id);
+    let restoreTo = null;
+    if (idx >= 0) {
+      const [entry] = modalFocusStack.splice(idx, 1);
+      if (id === 'confirmModal' && entry && entry.returnTo) restoreTo = entry.returnTo;
+      else restoreTo = entry ? entry.prev : null;
+    }
+    if (restoreTo && typeof restoreTo.focus === 'function' && document.contains(restoreTo)) {
+      requestAnimationFrame(() => { try { restoreTo.focus({ preventScroll: true }); } catch {} });
+    }
+  }
 }
 
 function closeTopModal() {
@@ -683,7 +834,7 @@ function closeTopModal() {
   closeModal(open[open.length - 1].id);
 }
 
-function confirmDialog({ title, message, okText = 'Confirm', danger = true }) {
+function confirmDialog({ title, message, okText = 'Konfirmasi', danger = true }) {
   document.getElementById('confirmTitle').textContent = title;
   document.getElementById('confirmMessage').textContent = message;
   const okBtn = document.getElementById('confirmOk');
@@ -743,21 +894,26 @@ function priorityPill(priority) {
   return `<span class="pill ${map[priority] || 'pill-gray'}"><span class="priority-dot ${String(priority||'').toLowerCase()}" style="margin-right:5px;"></span>${escapeHTML(priority)}</span>`;
 }
 
+function currentLang() { return state.settings.language || 'id'; }
+
 function dueCell(dateStr, status) {
   if (!dateStr) return '<span class="td-muted">—</span>';
   const overdue = isOverdue(dateStr) && status !== 'Done' && status !== 'Completed' && status !== 'Cancelled';
   const today = isToday(dateStr);
   const cls = overdue ? 'overdue' : (today ? 'today' : '');
-  const label = overdue ? `${formatDate(dateStr, state.settings.dateFormat)} (overdue)` : (today ? `Today` : formatDate(dateStr, state.settings.dateFormat));
+  const lang = currentLang();
+  const overdueLabel = lang === 'id' ? 'terlambat' : 'overdue';
+  const todayLabel = lang === 'id' ? 'Hari ini' : 'Today';
+  const label = overdue ? `${formatDate(dateStr, state.settings.dateFormat, lang)} (${overdueLabel})` : (today ? todayLabel : formatDate(dateStr, state.settings.dateFormat, lang));
   return `<span class="${cls}">${escapeHTML(label)}</span>`;
 }
 
 function fmtDate(dateStr) {
-  return dateStr ? formatDate(dateStr, state.settings.dateFormat) : '';
+  return dateStr ? formatDate(dateStr, state.settings.dateFormat, currentLang()) : '';
 }
 
 function fmtDateTime(isoStr) {
-  return isoStr ? formatDateTime(isoStr, state.settings.dateFormat) : '';
+  return isoStr ? formatDateTime(isoStr, state.settings.dateFormat, currentLang()) : '';
 }
 
 function getCategory(id) { return state.categories.find((c) => c.id === id) || null; }
@@ -803,7 +959,7 @@ function activityIcon(type) {
 }
 
 function relativeActivityTime(iso) {
-  return timeAgo(iso);
+  return timeAgo(iso, currentLang());
 }
 
 /* ------------------------------------------------------------------ */
@@ -820,13 +976,94 @@ function renderBadges() {
   updateNotificationDot();
 }
 
+function getAgendaItems(daysAhead = 7) {
+  const today = todayISO();
+  const endISO = toISODate(addDays(parseDateInput(today) || new Date(), daysAhead));
+  const inRange = (d) => !!d && (isOverdue(d) || (d >= today && d <= endISO));
+  const items = [];
+  for (const t of activeTasks()) {
+    if (!isTaskActive(t) || !t.dueDate || !inRange(t.dueDate)) continue;
+    const proj = getProject(t.projectId);
+    items.push({
+      kind: 'task', id: t.id, date: t.dueDate, title: t.title,
+      meta: `Tugas · ${t.status}${proj ? ' · ' + proj.name : ''}`,
+      openAttr: `data-open-task="${escapeAttr(t.id)}"`,
+    });
+  }
+  for (const f of state.followups) {
+    if (f.status === 'Completed' || f.status === 'Cancelled' || !f.nextFollowUpDate || !inRange(f.nextFollowUpDate)) continue;
+    items.push({
+      kind: 'followup', id: f.id, date: f.nextFollowUpDate, title: f.title || '(Untitled follow-up)',
+      meta: `Follow-up${f.companyName ? ' · ' + f.companyName : ''}`,
+      openAttr: `data-open-followup="${escapeAttr(f.id)}"`,
+    });
+  }
+  for (const ev of state.events) {
+    if (!ev.date) continue;
+    const evEnd = ev.endDate || ev.date;
+    if (evEnd < today || ev.date > endISO) continue;
+    items.push({
+      kind: 'event', id: ev.id, date: ev.date, title: ev.title,
+      meta: `Event${ev.time ? ' · ' + ev.time : ''}`,
+      openAttr: `data-open-event="${escapeAttr(ev.id)}"`,
+    });
+  }
+  for (const it of getWorkflowDateItems()) {
+    if (!inRange(it.date)) continue;
+    items.push({
+      kind: 'workflow', id: it.projectId, date: it.date, title: it.title,
+      meta: `Project · ${it.label}`,
+      openAttr: `data-open-project="${escapeAttr(it.projectId)}"`,
+    });
+  }
+  items.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  return items;
+}
+
+function agendaDateLabel(dateStr) {
+  const info = getDeadlineInfo(dateStr);
+  if (!info.has) return '';
+  if (info.level === 'overdue') return `Terlambat ${Math.abs(info.daysLeft)}h`;
+  if (info.daysLeft === 0) return 'Hari ini';
+  if (info.daysLeft === 1) return 'Besok';
+  return fmtDate(dateStr);
+}
+
+function renderDashAgenda() {
+  const el = document.getElementById('dashAgendaList');
+  if (!el) return;
+  const items = getAgendaItems(7);
+  const countEl = document.getElementById('dashAgendaCount');
+  if (countEl) countEl.textContent = String(items.length);
+  if (!items.length) {
+    el.innerHTML = '<div class="empty-state small"><p>Tidak ada agenda dalam 7 hari ke depan.</p></div>';
+    return;
+  }
+  const today = todayISO();
+  el.innerHTML = `<div class="dash-list">${items.slice(0, 12).map((it) => {
+    const overdue = it.date && isOverdue(it.date);
+    const isTodayItem = it.date === today;
+    const tone = overdue ? 'overdue' : (isTodayItem ? 'today' : '');
+    return `
+      <div class="dash-item dash-agenda-item">
+        <span class="agenda-dot ${it.kind}"></span>
+        <div class="dash-item-main">
+          <div class="dash-item-title" ${it.openAttr} style="cursor:pointer;">${escapeHTML(it.title)}</div>
+          <div class="dash-item-meta"><span>${escapeHTML(it.meta)}</span></div>
+        </div>
+        <div class="dash-item-side">
+          <span class="dash-agenda-date ${tone}">${escapeHTML(agendaDateLabel(it.date))}</span>
+        </div>
+      </div>`;
+  }).join('')}</div>${items.length > 12 ? `<div class="pt-action-more">+${items.length - 12} agenda lain — lihat di Kalender.</div>` : ''}`;
+}
+
 function renderDashboard() {
   const tasks = activeTasks();
   const today = todayISO();
   const active = tasks.filter(isTaskActive);
   const dueToday = active.filter((t) => t.dueDate === today);
   const overdue = active.filter((t) => t.dueDate && isOverdue(t.dueDate));
-  const upcoming = active.filter((t) => t.dueDate && isWithinNextDays(t.dueDate, 7) && !isOverdue(t.dueDate));
   const waiting = tasks.filter((t) => t.status === 'Waiting' && !t.archivedAt);
   const completed = tasks.filter((t) => t.status === 'Done');
   const pendingFollowups = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled');
@@ -842,12 +1079,14 @@ function renderDashboard() {
 
   const greeting = getGreeting();
   const name = state.settings.profileName ? `, ${escapeHTML(state.settings.profileName)}` : '';
-  document.getElementById('dashboardGreeting').innerHTML = `${greeting}${name}. Here's what's on your plate.`;
+  const lead = currentLang() === 'id' ? 'Berikut yang perlu dikerjakan hari ini.' : "Here's what's on your plate.";
+  document.getElementById('dashboardGreeting').innerHTML = `${greeting}${name}. ${lead}`;
   updateDashboardClock();
+  updateBackupReminder();
 
+  renderDashAgenda();
   renderDashTaskList('dashTodayList', sortTasksForDashboard(dueToday), 'Nothing due today. You\'re all caught up.');
   renderDashTaskList('dashOverdueList', sortTasksForDashboard(overdue), 'No overdue tasks. Nice work.');
-  renderDashTaskList('dashUpcomingList', sortTasksForDashboard(upcoming).slice(0, 8), 'No upcoming deadlines this week.');
   renderDashTaskList('dashWaitingList', sortTasksForDashboard(waiting).slice(0, 8), 'Nothing is waiting on others.');
   renderDashFollowups(dueFollowups);
   renderDashActivity();
@@ -857,6 +1096,12 @@ function renderDashboard() {
 
 function getGreeting() {
   const h = new Date().getHours();
+  if (currentLang() === 'id') {
+    if (h < 11) return 'Selamat pagi';
+    if (h < 15) return 'Selamat siang';
+    if (h < 18) return 'Selamat sore';
+    return 'Selamat malam';
+  }
   if (h < 12) return 'Good morning';
   if (h < 18) return 'Good afternoon';
   return 'Good evening';
@@ -866,10 +1111,11 @@ function updateDashboardClock() {
   const dateEl = document.getElementById('dashboardDateText');
   const wibEl = document.getElementById('clockWIB');
   const jstEl = document.getElementById('clockJST');
-  if (dateEl) dateEl.textContent = formatDateLong(todayISO());
+  const lang = currentLang();
+  if (dateEl) dateEl.textContent = formatDateLong(todayISO(), lang);
   const fmt = (tz) => {
     try {
-      return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(new Date());
+      return new Intl.DateTimeFormat(lang === 'id' ? 'id-ID' : 'en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(new Date());
     } catch { return '--:--'; }
   };
   if (wibEl) wibEl.textContent = fmt('Asia/Jakarta');
@@ -891,6 +1137,7 @@ function priorityRank(p) {
 
 function renderDashTaskList(containerId, tasks, emptyText) {
   const el = document.getElementById(containerId);
+  if (!el) return;
   if (!tasks.length) {
     el.innerHTML = `<div class="empty-state small"><p>${escapeHTML(emptyText)}</p></div>`;
     return;
@@ -900,8 +1147,8 @@ function renderDashTaskList(containerId, tasks, emptyText) {
     const due = t.dueDate ? fmtDate(t.dueDate) : 'No due date';
     const overdue = t.dueDate && isOverdue(t.dueDate) && isTaskActive(t);
     const metaParts = [];
-    if (proj) metaParts.push(`<span>📁 ${escapeHTML(truncate(proj.name, 24))}</span>`);
-    metaParts.push(`<span class="${overdue ? 'meta-overdue' : ''}">📅 ${escapeHTML(due)}</span>`);
+    if (proj) metaParts.push(`<span>Proyek: ${escapeHTML(truncate(proj.name, 24))}</span>`);
+    metaParts.push(`<span class="${overdue ? 'meta-overdue' : ''}">${escapeHTML(due)}</span>`);
     return `
       <div class="dash-item" data-open-task="${t.id}">
         <button class="dash-item-check ${t.status === 'Done' ? 'checked' : ''}" data-toggle-task="${t.id}" aria-label="Toggle complete">
@@ -932,8 +1179,8 @@ function renderDashFollowups(list) {
         <div class="dash-item-main">
           <div class="dash-item-title">${escapeHTML(f.title || '(Untitled follow-up)')}</div>
           <div class="dash-item-meta">
-            ${f.companyName ? `<span>🏢 ${escapeHTML(truncate(f.companyName, 28))}</span>` : ''}
-            <span class="${overdue ? 'meta-overdue' : ''}">📅 ${escapeHTML(f.nextFollowUpDate ? fmtDate(f.nextFollowUpDate) : 'No date')}</span>
+            ${f.companyName ? `<span>${escapeHTML(truncate(f.companyName, 28))}</span>` : ''}
+            <span class="${overdue ? 'meta-overdue' : ''}">${escapeHTML(f.nextFollowUpDate ? fmtDate(f.nextFollowUpDate) : 'Tanpa tanggal')}</span>
           </div>
         </div>
         <div class="dash-item-side">${statusPill(f.status)}</div>
@@ -983,7 +1230,7 @@ function renderInbox() {
         <div class="list-row-main">
           <div class="list-row-title" style="cursor:pointer;" data-open-task="${t.id}">${escapeHTML(t.title)}</div>
           <div class="list-row-meta">
-            <span>Captured ${escapeHTML(timeAgo(t.createdAt))}</span>
+            <span>Ditangkap ${escapeHTML(timeAgo(t.createdAt, currentLang()))}</span>
             ${t.dueDate ? `<span>Due ${escapeHTML(fmtDate(t.dueDate))}</span>` : ''}
             ${t.priority ? `<span>${escapeHTML(t.priority)} priority</span>` : ''}
           </div>
@@ -1002,11 +1249,11 @@ function renderInbox() {
 async function clearInboxDone() {
   // "Clear completed" archives completed (Done) tasks so the workspace stays tidy.
   const doneTasks = state.tasks.filter((t) => !t.archivedAt && t.status === 'Done');
-  if (!doneTasks.length) { showToast('No completed tasks to clear.', 'warning'); return; }
+  if (!doneTasks.length) { showToast('Tidak ada task selesai untuk diarsipkan.', 'warning'); return; }
   const ok = await confirmDialog({
-    title: 'Clear completed tasks',
-    message: `Archive ${doneTasks.length} completed task(s)? You can restore them later from Archive.`,
-    okText: 'Archive completed',
+    title: 'Arsipkan task selesai',
+    message: `Arsipkan ${doneTasks.length} task selesai? Anda dapat memulihkannya dari Arsip.`,
+    okText: 'Arsipkan',
     danger: false
   });
   if (!ok) return;
@@ -1019,12 +1266,14 @@ async function clearInboxDone() {
   state.taskSelection.clear();
   await loadAll();
   renderAll();
-  showToast(`Archived ${doneTasks.length} completed task(s).`, 'success');
+  showToast(`${doneTasks.length} task selesai diarsipkan.`, 'success');
 }
 /* ------------------------------------------------------------------ */
 /* Main content delegated actions                                     */
 /* ------------------------------------------------------------------ */
 function onMainContentClick(e) {
+  const taskTab = e.target.closest('[data-task-tab]');
+  if (taskTab) { navigate(taskTab.getAttribute('data-task-tab')); return; }
   const toggleTask = e.target.closest('[data-toggle-task]');
   if (toggleTask) {
     e.preventDefault(); e.stopPropagation();
@@ -1132,6 +1381,43 @@ function unionValues(list, records, field) {
   return [...new Set([...list, ...used])];
 }
 
+function renderGlobalSearchResults(rawQuery) {
+  const el = document.getElementById('globalSearchResults');
+  if (!el) return;
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) { el.hidden = true; el.innerHTML = ''; return; }
+  const hit = (...vals) => vals.filter(Boolean).join(' ').toLowerCase().includes(q);
+  const groups = [];
+  const tasks = state.tasks.filter((t) => !t.archivedAt && hit(t.title, t.description, t.tags, t.relatedPerson, t.notes)).slice(0, 5);
+  if (tasks.length) groups.push({ label: 'Tugas', items: tasks.map((t) => ({ kind: 'task', id: t.id, title: t.title, meta: t.status })) });
+  const projects = state.projects.filter((p) => hit(p.name, p.companyName, p.kumiai, p.recruitmentType, p.description)).slice(0, 5);
+  if (projects.length) groups.push({ label: 'Proyek', items: projects.map((p) => ({ kind: 'project', id: p.id, title: p.name, meta: [p.recruitmentType, p.status].filter(Boolean).join(' · ') })) });
+  const students = state.students.filter((s) => hit(s.name, s.internalCode, s.companyName, s.kumiai, s.jobCategory, s.programType)).slice(0, 5);
+  if (students.length) groups.push({ label: 'Siswa', items: students.map((s) => ({ kind: 'student', id: s.id, title: s.name, meta: [s.companyName, s.status].filter(Boolean).join(' · ') })) });
+  const documents = state.documents.filter((d) => hit(d.documentName, d.documentType, d.companyName, d.notes, d.status)).slice(0, 5);
+  if (documents.length) groups.push({ label: 'Dokumen', items: documents.map((d) => ({ kind: 'document', id: d.id, title: d.documentName, meta: [d.documentType, d.status].filter(Boolean).join(' · ') })) });
+  const followups = state.followups.filter((f) => hit(f.title, f.companyName, f.contactPerson, f.notes, f.communicationType)).slice(0, 5);
+  if (followups.length) groups.push({ label: 'Follow-up', items: followups.map((f) => ({ kind: 'followup', id: f.id, title: f.title, meta: [f.companyName, f.status].filter(Boolean).join(' · ') })) });
+  const events = state.events.filter((ev) => hit(ev.title, ev.description, ev.date)).slice(0, 5);
+  if (events.length) groups.push({ label: 'Event', items: events.map((ev) => ({ kind: 'event', id: ev.id, title: ev.title, meta: ev.date || '' })) });
+
+  if (!groups.length) {
+    el.innerHTML = `<div class="gs-empty">Tidak ada hasil untuk "${escapeHTML(rawQuery.trim())}".</div>`;
+    el.hidden = false;
+    return;
+  }
+  el.innerHTML = groups.map((g) => `
+    <div class="gs-group">
+      <div class="gs-group-label">${escapeHTML(g.label)}</div>
+      ${g.items.map((it) => `
+        <button type="button" class="gs-item" data-search-kind="${it.kind}" data-search-id="${escapeAttr(it.id)}">
+          <span class="gs-item-title">${escapeHTML(it.title || '—')}</span>
+          ${it.meta ? `<span class="gs-item-meta">${escapeHTML(it.meta)}</span>` : ''}
+        </button>`).join('')}
+    </div>`).join('');
+  el.hidden = false;
+}
+
 function renderOptionList(key) {
   const meta = OPTION_LIST_META[key];
   const el = meta ? document.getElementById(meta.listId) : null;
@@ -1166,13 +1452,13 @@ async function addOptionItem(key, inputId) {
   const input = document.getElementById(inputId);
   if (!input) return;
   const name = input.value.trim();
-  if (!name) { showToast('A value is required.', 'error'); input.focus(); return; }
+  if (!name) { showToast('Nilai wajib diisi.', 'error'); input.focus(); return; }
   const items = getListSetting(key, meta.defaults);
-  if (items.some((x) => x.toLowerCase() === name.toLowerCase())) { showToast('Option already exists.', 'warning'); return; }
+  if (items.some((x) => x.toLowerCase() === name.toLowerCase())) { showToast('Opsi sudah ada.', 'warning'); return; }
   items.push(name);
   input.value = '';
   await persistOptionList(key, items);
-  showToast(`${meta.label} added.`, 'success');
+  showToast(`${meta.label} ditambahkan.`, 'success');
 }
 
 async function editOptionItem(key, index) {
@@ -1180,11 +1466,11 @@ async function editOptionItem(key, index) {
   if (!meta) return;
   const items = getListSetting(key, meta.defaults);
   if (!items[index]) return;
-  const answer = prompt(`Edit ${meta.label}:`, items[index]);
+  const answer = prompt(`Ubah ${meta.label}:`, items[index]);
   if (answer === null) return;
   const name = answer.trim();
   if (!name) return;
-  if (items.some((x, i) => i !== index && x.toLowerCase() === name.toLowerCase())) { showToast('Option already exists.', 'warning'); return; }
+  if (items.some((x, i) => i !== index && x.toLowerCase() === name.toLowerCase())) { showToast('Opsi sudah ada.', 'warning'); return; }
   const old = items[index];
   items[index] = name;
   await persistOptionList(key, items);
@@ -1206,15 +1492,15 @@ async function deleteOptionItem(key, index) {
   const removed = items[index];
   const used = state[meta.store].filter((r) => (r[meta.field] || '') === removed).length;
   const ok = await confirmDialog({
-    title: `Delete ${meta.label}`,
-    message: `Delete "${removed}"?${used ? ` ${used} existing record(s) still use this value and will keep it.` : ''}`,
-    okText: 'Delete',
+    title: `Hapus ${meta.label}`,
+    message: `Hapus "${removed}"?${used ? ` ${used} data masih memakai nilai ini dan akan tetap menyimpannya.` : ''}`,
+    okText: 'Hapus',
     danger: true,
   });
   if (!ok) return;
   items.splice(index, 1);
   await persistOptionList(key, items);
-  showToast(`${meta.label} deleted.`, 'success');
+  showToast(`${meta.label} dihapus.`, 'success');
 }
 
 function refreshSelectOptions() {
@@ -1245,6 +1531,16 @@ function refreshSelectOptions() {
   const stageSelect = document.getElementById('studentStage');
   if (stageSelect) { const v = stageSelect.value; stageSelect.innerHTML = stages.map((s) => `<option value="${escapeAttr(s)}">${escapeHTML(s)}</option>`).join(''); if (v && stages.includes(v)) stageSelect.value = v; }
 
+  // student program type (synced with recruitment types, keeps legacy values selectable)
+  const programSelect = document.getElementById('studentProgram');
+  if (programSelect) {
+    const v = programSelect.value;
+    const opts = ['<option value="">—</option>'].concat(RECRUITMENT_TYPES.map((t) => `<option value="${escapeAttr(t)}">${escapeHTML(t)}</option>`));
+    if (v && !RECRUITMENT_TYPES.includes(v)) opts.push(`<option value="${escapeAttr(v)}">${escapeHTML(v)}</option>`);
+    programSelect.innerHTML = opts.join('');
+    if (v) programSelect.value = v;
+  }
+
   // company filter
   const companies = [...new Set(state.students.map(s => (s.companyName || '').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const companyOptions = '<option value="all">All companies</option>' + companies.map((c) => `<option value="${escapeAttr(c)}">${escapeHTML(c)}</option>`).join('');
@@ -1255,7 +1551,7 @@ function refreshSelectOptions() {
   const docStatuses = unionValues(getDocumentStatuses(), state.documents, 'status');
   const fuTypes = unionValues(getFollowupTypes(), state.followups, 'communicationType');
   const fuStatuses = unionValues(getFollowupStatuses(), state.followups, 'status');
-  const commTypes = unionValues(getFollowupTypes(), state.communications, 'communicationType');
+  const commTypes = unionValues(unionValues(getFollowupTypes(), state.communications, 'communicationType'), state.communications, 'type');
   const setSelectList = (id, items, {all=false, allLabel='All'}={}) => {
     const el = document.getElementById(id); if (!el) return;
     const v = el.value;
@@ -1576,13 +1872,13 @@ async function onBulkStatus(e) {
   clearTaskSelection();
   e.target.value = '';
   await refreshAll();
-  showToast(`Updated ${ids.length} task(s).`, 'success');
+  showToast(`${ids.length} task diperbarui.`, 'success');
 }
 
 async function onBulkArchive() {
   const ids = getSelectedTaskIds();
   if (!ids.length) return;
-  const ok = await confirmDialog({ title: 'Archive tasks', message: `Archive ${ids.length} selected task(s)? You can restore them from Archive later.`, okText: 'Archive', danger: false });
+  const ok = await confirmDialog({ title: 'Arsipkan task', message: `Arsipkan ${ids.length} task terpilih? Anda dapat memulihkannya dari Arsip.`, okText: 'Arsipkan', danger: false });
   if (!ok) return;
   for (const id of ids) {
     const t = getTask(id);
@@ -1594,19 +1890,19 @@ async function onBulkArchive() {
   await logActivity('task', '', 'bulk_archive', `Archived ${ids.length} task(s)`);
   clearTaskSelection();
   await refreshAll();
-  showToast(`${ids.length} task(s) archived.`, 'success');
+  showToast(`${ids.length} task diarsipkan.`, 'success');
 }
 
 async function onBulkDelete() {
   const ids = getSelectedTaskIds();
   if (!ids.length) return;
-  const ok = await confirmDialog({ title: 'Delete tasks', message: `Delete ${ids.length} selected task(s)? This also deletes their subtasks. This cannot be undone.`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus task', message: `Hapus ${ids.length} task terpilih? Subtask ikut terhapus. Tindakan ini tidak dapat dibatalkan.`, okText: 'Hapus', danger: true });
   if (!ok) return;
   for (const id of ids) await deleteTaskById(id, true, { silent: true });
   await logActivity('task', '', 'bulk_delete', `Deleted ${ids.length} task(s)`);
   clearTaskSelection();
   await refreshAll();
-  showToast(`${ids.length} task(s) deleted.`, 'success');
+  showToast(`${ids.length} task dihapus.`, 'success');
 }
 
 // delegated checkbox change for task selection
@@ -1648,13 +1944,13 @@ function resetTaskModal() {
   const cf = document.getElementById('taskCustomFields'); if (cf) { cf.innerHTML = ''; cf.style.display = 'none'; }
 }
 
-function openTaskModal(taskId = null) {
+function openTaskModal(taskId = null, preset = null) {
   refreshSelectOptions();
   resetTaskModal();
   state._editingTaskSubtasks = [];
   if (taskId) {
     const t = getTask(taskId);
-    if (!t) { showToast('Task not found.', 'error'); return; }
+    if (!t) { showToast('Task tidak ditemukan.', 'error'); return; }
     document.getElementById('taskModalTitle').textContent = 'Edit task';
     document.getElementById('taskId').value = t.id;
     document.getElementById('taskTitle').value = t.title || '';
@@ -1678,7 +1974,7 @@ function openTaskModal(taskId = null) {
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
       .map((s) => ({ ...s, dueDate: s.dueDate || '' }));
   } else {
-    document.getElementById('taskStatus').value = 'To Do';
+    document.getElementById('taskStatus').value = (preset && preset.status) || 'To Do';
   }
   renderSubtaskModalList();
   renderCustomFieldsForm('tasks', taskId ? (getTask(taskId)?.customFields || {}) : {});
@@ -1779,7 +2075,7 @@ function editSubtask(id) {
   const list = state._editingTaskSubtasks || [];
   const s = list.find((x) => x.id === id);
   if (!s) return;
-  const next = prompt('Edit subtask:', s.title);
+  const next = prompt('Ubah subtask:', s.title);
   if (next === null) return;
   const trimmed = next.trim();
   if (!trimmed) return;
@@ -1802,7 +2098,7 @@ function moveSubtask(id, dir) {
 async function saveTask() {
   const id = document.getElementById('taskId').value.trim();
   const title = document.getElementById('taskTitle').value.trim();
-  if (!title) { showToast('Task title is required.', 'error'); document.getElementById('taskTitle').focus(); return; }
+  if (!title) { showToast('Judul task wajib diisi.', 'error'); document.getElementById('taskTitle').focus(); return; }
   if (!validateCustomFields('tasks')) return;
   const existing = id ? getTask(id) : null;
   const now = nowISO();
@@ -1853,14 +2149,14 @@ async function saveTask() {
 
   closeModal('taskModal');
   renderAll();
-  showToast(existing ? 'Task updated.' : 'Task created.', 'success');
+  showToast(existing ? 'Task diperbarui.' : 'Task dibuat.', 'success');
 }
 
 async function deleteTaskById(id, skipConfirm = false, opts = {}) {
   const t = getTask(id);
   if (!t) return false;
   if (!skipConfirm) {
-    const ok = await confirmDialog({ title: 'Delete task', message: `Delete "${t.title}"? This will also delete its subtasks.`, okText: 'Delete', danger: true });
+    const ok = await confirmDialog({ title: 'Hapus task', message: `Hapus "${t.title}"? Subtasknya juga akan dihapus.`, okText: 'Hapus', danger: true });
     if (!ok) return false;
   }
   const subs = state.subtasks.filter((s) => s.taskId === id).map((s) => s.id);
@@ -1871,7 +2167,7 @@ async function deleteTaskById(id, skipConfirm = false, opts = {}) {
     await logActivity('task', id, 'deleted', `Deleted task "${t.title}"`);
     await loadAll();
     renderAll();
-    showToast('Task deleted.', 'success');
+    showToast('Task dihapus.', 'success');
   }
   return true;
 }
@@ -2032,7 +2328,7 @@ function openFollowupModal(id = null) {
   resetFollowupModal();
   if (id) {
     const f = state.followups.find((x) => x.id === id);
-    if (!f) { showToast('Follow-up not found.', 'error'); return; }
+    if (!f) { showToast('Follow-up tidak ditemukan.', 'error'); return; }
     document.getElementById('followupModalTitle').textContent = 'Edit follow-up';
     document.getElementById('followupId').value = f.id;
     document.getElementById('followupTitle').value = f.title || '';
@@ -2058,7 +2354,7 @@ function renderCommHistory(followupId) {
   el.innerHTML = list.map((c) => `
     <div class="comm-item">
       <div class="comm-item-header">
-        <span class="pill pill-slate">${escapeHTML(c.type || 'Other')}</span>
+        <span class="pill pill-slate">${escapeHTML(c.communicationType || c.type || 'Other')}</span>
         <span class="comm-date">${escapeHTML(c.date ? fmtDate(c.date) : (c.createdAt ? fmtDateTime(c.createdAt) : ''))}</span>
       </div>
       <div class="comm-note">${escapeHTML(c.note || '')}</div>
@@ -2068,7 +2364,7 @@ function renderCommHistory(followupId) {
 async function saveFollowup() {
   const id = document.getElementById('followupId').value.trim();
   const title = document.getElementById('followupTitle').value.trim();
-  if (!title) { showToast('Follow-up title is required.', 'error'); document.getElementById('followupTitle').focus(); return; }
+  if (!title) { showToast('Judul follow-up wajib diisi.', 'error'); document.getElementById('followupTitle').focus(); return; }
   if (!validateCustomFields('followups')) return;
   const existing = id ? state.followups.find((f) => f.id === id) : null;
   const now = nowISO();
@@ -2092,17 +2388,17 @@ async function saveFollowup() {
   await loadAll();
   closeModal('followupModal');
   renderAll();
-  showToast(existing ? 'Follow-up updated.' : 'Follow-up created.', 'success');
+  showToast(existing ? 'Follow-up diperbarui.' : 'Follow-up dibuat.', 'success');
 }
 
 async function addCommLogFromModal() {
   const followupId = document.getElementById('followupId').value.trim();
-  if (!followupId) { showToast('Save the follow-up first, then you can log communication history.', 'warning'); return; }
+  if (!followupId) { showToast('Simpan follow-up terlebih dahulu, lalu catat riwayat komunikasi.', 'warning'); return; }
   const note = document.getElementById('commNote').value.trim();
   const date = document.getElementById('commDate').value || todayISO();
   const type = document.getElementById('commType').value || 'Other';
-  if (!note) { showToast('Add a short note about the communication.', 'error'); return; }
-  const comm = { id: uid(), followupId, date, type, note, createdAt: nowISO() };
+  if (!note) { showToast('Tambahkan catatan singkat tentang komunikasi.', 'error'); return; }
+  const comm = { id: uid(), followupId, date, communicationType: type, note, createdAt: nowISO() };
   await dbPut('communications', comm);
   // update follow-up last contact & optionally status
   const f = state.followups.find((x) => x.id === followupId);
@@ -2117,17 +2413,17 @@ async function addCommLogFromModal() {
   document.getElementById('commNote').value = '';
   document.getElementById('followupLastContact').value = date;
   renderAll();
-  showToast('Communication logged.', 'success');
+  showToast('Komunikasi dicatat.', 'success');
 }
 
 async function quickContactFollowup(id) {
   const f = state.followups.find((x) => x.id === id);
   if (!f) return;
-  const note = prompt(`Log communication for "${f.title}"\n\nWhat was discussed/sent? (leave empty to cancel)`, '');
+  const note = prompt(`Catat komunikasi untuk "${f.title}"\n\nApa yang dibahas/dikirim? (kosongkan untuk batal)`, '');
   if (note === null) return;
   const trimmed = note.trim();
   if (!trimmed) return;
-  const comm = { id: uid(), followupId: id, date: todayISO(), type: f.communicationType || 'Other', note: trimmed, createdAt: nowISO() };
+  const comm = { id: uid(), followupId: id, date: todayISO(), communicationType: f.communicationType || 'Other', note: trimmed, createdAt: nowISO() };
   await dbPut('communications', comm);
   f.lastContactDate = todayISO();
   f.updatedAt = nowISO();
@@ -2135,13 +2431,13 @@ async function quickContactFollowup(id) {
   await logActivity('followup', id, 'communication', `Logged communication for "${f.title}"`, trimmed);
   await loadAll();
   renderAll();
-  showToast('Communication logged.', 'success');
+  showToast('Komunikasi dicatat.', 'success');
 }
 
 async function deleteFollowupById(id) {
   const f = state.followups.find((x) => x.id === id);
   if (!f) return;
-  const ok = await confirmDialog({ title: 'Delete follow-up', message: `Delete "${f.title}" and its communication history?`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus follow-up', message: `Hapus "${f.title}" beserta riwayat komunikasinya?`, okText: 'Hapus', danger: true });
   if (!ok) return;
   const comms = state.communications.filter((c) => c.followupId === id).map((c) => c.id);
   if (comms.length) await dbBulkDelete('communications', comms);
@@ -2149,7 +2445,7 @@ async function deleteFollowupById(id) {
   await logActivity('followup', id, 'deleted', `Deleted follow-up "${f.title}"`);
   await loadAll();
   renderAll();
-  showToast('Follow-up deleted.', 'success');
+  showToast('Follow-up dihapus.', 'success');
 }
 
 async function deleteFollowupFromModal() {
@@ -2157,7 +2453,7 @@ async function deleteFollowupFromModal() {
   if (!id) return;
   const f = state.followups.find((x) => x.id === id);
   if (!f) return;
-  const ok = await confirmDialog({ title: 'Delete follow-up', message: `Delete "${f.title}" and its communication history?`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus follow-up', message: `Hapus "${f.title}" beserta riwayat komunikasinya?`, okText: 'Hapus', danger: true });
   if (!ok) return;
   const comms = state.communications.filter((c) => c.followupId === id).map((c) => c.id);
   if (comms.length) await dbBulkDelete('communications', comms);
@@ -2166,7 +2462,7 @@ async function deleteFollowupFromModal() {
   await loadAll();
   closeModal('followupModal');
   renderAll();
-  showToast('Follow-up deleted.', 'success');
+  showToast('Follow-up dihapus.', 'success');
 }
 /* ------------------------------------------------------------------ */
 /* Project Track                                                      */
@@ -2549,12 +2845,62 @@ function getDeadlineInfo(dateStr) {
   return { has: true, level, daysLeft, label };
 }
 
+/* Single source of truth for project workflow dates used by calendar, dashboard, and notifications. */
+function getWorkflowDateItems() {
+  const items = [];
+  const add = (p, extraType, date, label, step) => {
+    if (!date) return;
+    items.push({
+      type: 'workflow',
+      extraType,
+      date,
+      projectId: p.id,
+      projectName: p.name,
+      stepId: step ? step.id : '',
+      label,
+      title: `${label}: ${p.name}`,
+      meta: label,
+    });
+  };
+  for (const p of state.projects) {
+    if (!p || p.status === 'Completed' || p.status === 'Cancelled') continue;
+    const type = getRecruitmentType(p);
+    const wf = Array.isArray(p.workflow) ? p.workflow : [];
+    if (p.dueDate) add(p, 'project_due', p.dueDate, 'Deadline project', null);
+    for (const step of wf) {
+      if (!isStepApplicable(step, type)) continue;
+      if (step.extraType === 'deadline' && step.deadline && !step.done) {
+        add(p, 'deadline', step.deadline, `Deadline kirim data (${step.label})`, step);
+      } else if (step.extraType === 'wawancara' && step.interviewDate && !step.done) {
+        add(p, 'wawancara', step.interviewDate, `Wawancara (${step.label})`, step);
+      } else if (step.key === 'to_turun') {
+        const d = step.date || p.toDate || '';
+        if (d) add(p, 'to_turun', d, 'TO Turun', step);
+      }
+    }
+    const dep = getProjectDepartureDate(p);
+    if (dep) add(p, 'departure', dep, 'Keberangkatan', null);
+    const sim = getSimWarning(p);
+    if (sim.show && sim.deadline) add(p, 'sim', sim.deadline, 'Deadline SIM', sim.step || null);
+  }
+  return items;
+}
+
+const WORKFLOW_DATE_LABELS = {
+  project_due: 'Deadline project',
+  deadline: 'Deadline kirim data',
+  wawancara: 'Wawancara',
+  to_turun: 'TO Turun',
+  departure: 'Keberangkatan',
+  sim: 'Deadline SIM',
+};
+
 function deadlineBadgeHTML(dateStr, { short = false } = {}) {
   const info = getDeadlineInfo(dateStr);
   if (!info.has) return '';
   const dateLabel = fmtDate(dateStr);
   const text = short ? info.label : `Deadline: ${dateLabel} · ${info.label}`;
-  return `<span class="pt-deadline-badge ${info.level}" title="Deadline ${escapeAttr(dateLabel)}">⏰ ${escapeHTML(text)}</span>`;
+  return `<span class="pt-deadline-badge ${info.level}" title="Deadline ${escapeAttr(dateLabel)}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${escapeHTML(text)}</span>`;
 }
 
 function getStepSummaryExtra(project, step) {
@@ -2583,7 +2929,12 @@ function getCandidateStudent(candidate) {
 
 function getCandidateStatus(candidate) {
   const student = getCandidateStudent(candidate);
-  return student && student.status === 'Cancelled' ? 'Cancelled' : 'Active';
+  return student ? (student.status || 'Active') : 'Active';
+}
+
+function candidateStatusClass(status) {
+  const map = { Active: 'pill-green', 'On Hold': 'pill-amber', Completed: 'pill-blue', Withdrawn: 'pill-gray', Cancelled: 'pill-red' };
+  return map[status] || 'pill-gray';
 }
 
 function getStagePct(counts) {
@@ -2610,7 +2961,7 @@ function deadlineCardChip(project) {
   if (!step) return '';
   const info = getDeadlineInfo(step.deadline);
   if (!info.has) return '';
-  return `<span class="pt-deadline-chip ${info.level}" title="Deadline ${escapeAttr(fmtDate(step.deadline))}">⏰ ${escapeHTML(step.label)}: ${escapeHTML(info.label)}</span>`;
+  return `<span class="pt-deadline-chip ${info.level}" title="Deadline ${escapeAttr(fmtDate(step.deadline))}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>${escapeHTML(step.label)}: ${escapeHTML(info.label)}</span>`;
 }
 
 function findStudentByNameCompany(name, company) {
@@ -2641,6 +2992,8 @@ async function addCandidateToStep(project, step, rawName) {
       currentStage: stages[0] || '',
       status: 'Active',
       notes: `Kandidat lulus dari project: ${project.name}`,
+      projectId: project.id,
+      kumiai: project.kumiai || '',
       createdAt: now,
       updatedAt: now,
       customFields: {},
@@ -2675,6 +3028,32 @@ async function toggleCandidateStatus(project, step, candidate) {
   showToast(`Status kandidat: ${next}.`, 'success');
 }
 
+function snapshotStudentDeletion(studentId) {
+  const student = getStudent(studentId);
+  return {
+    student: student ? JSON.parse(JSON.stringify(student)) : null,
+    projects: state.projects
+      .filter((p) => (p.workflow || []).some((st) => (st.candidates || []).some((c) => c.studentId === studentId)))
+      .map((p) => JSON.parse(JSON.stringify(p))),
+    tasks: state.tasks.filter((t) => t.studentId === studentId).map((t) => ({ ...t })),
+    documents: state.documents.filter((d) => d.studentId === studentId).map((d) => ({ ...d })),
+  };
+}
+
+async function restoreStudentDeletion(snap) {
+  if (!snap) return;
+  if (snap.student) await dbPut('students', snap.student);
+  for (const t of snap.tasks || []) await dbPut('tasks', t);
+  for (const d of snap.documents || []) await dbPut('documents', d);
+  for (const p of snap.projects || []) await dbPut('projects', p);
+  await loadAll();
+  renderAll();
+  if (state._openProjectId && document.getElementById('detailModal').classList.contains('show')) {
+    renderProjectDetailBody(state._openProjectId, { preserveScroll: true });
+  }
+  showToast('Penghapusan dibatalkan.', 'success');
+}
+
 async function removeCandidateFromStep(project, step, candidate) {
   const student = getCandidateStudent(candidate);
   const ok = await confirmDialog({
@@ -2684,9 +3063,16 @@ async function removeCandidateFromStep(project, step, candidate) {
     danger: true,
   });
   if (!ok) return;
+  const snap = {
+    student: student ? JSON.parse(JSON.stringify(student)) : null,
+    projects: state.projects
+      .filter((p) => (p.workflow || []).some((st) => (st.candidates || []).some((c) => c.id === candidate.id || (student && c.studentId === student.id))))
+      .map((p) => JSON.parse(JSON.stringify(p))),
+    tasks: student ? state.tasks.filter((t) => t.studentId === student.id).map((t) => ({ ...t })) : [],
+    documents: student ? state.documents.filter((d) => d.studentId === student.id).map((d) => ({ ...d })) : [],
+  };
   if (student) {
-    for (const t of state.tasks.filter((t) => t.studentId === student.id)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
-    for (const d of state.documents.filter((d) => d.studentId === student.id)) { d.studentId = ''; await dbPut('documents', d); }
+    await removeStudentReferences(student.id);
     await dbDelete('students', student.id);
     await logActivity('student', student.id, 'deleted', `Deleted student "${student.name}" (removed from project candidate list)`);
   }
@@ -2698,7 +3084,9 @@ async function removeCandidateFromStep(project, step, candidate) {
   if (state._openProjectId === project.id && document.getElementById('detailModal').classList.contains('show')) {
     renderProjectDetailBody(project.id, { preserveScroll: true });
   }
-  showToast('Kandidat dihapus.', 'success');
+  showToast('Kandidat dihapus.', 'success', {
+    action: { label: 'Urungkan', onClick: () => restoreStudentDeletion(snap) },
+  });
 }
 
 function getStepHint(step, project) {
@@ -2837,11 +3225,11 @@ function renderProjectActionList(containerId, { limit = 8 } = {}) {
             ${recruitmentTypePill(p)}
             ${p.toDate ? `<span class="pt-action-date">TO ${escapeHTML(fmtDate(p.toDate))}</span>` : ''}
             ${deadlineChip}
-            ${stale ? `<span class="pt-stale">🕒 ${escapeHTML(stale)}</span>` : ''}
+            ${stale ? `<span class="pt-stale">${escapeHTML(stale)}</span>` : ''}
           </div>
           <div class="pt-action-meta">${info.pct}% · ${escapeHTML(info.statusText)}${p.companyName ? ` · ${escapeHTML(p.companyName)}` : ''}${stagePcts ? ` · ${escapeHTML(stagePcts)}` : ''}</div>
           <div class="progress-bar pt-action-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
-          <div class="pt-action-hint">→ ${escapeHTML(info.hint)}</div>
+          <div class="pt-action-hint">Langkah berikutnya: ${escapeHTML(info.hint)}</div>
         </div>
         <span class="pt-action-arrow" aria-hidden="true">›</span>
       </div>`;
@@ -2855,7 +3243,7 @@ function buildProjectTitle({ kumiai, companyName, toDate }) {
   if (company) base += (base ? ' ' : '') + company;
   const parts = [];
   if (base) parts.push(base);
-  if (toDate) parts.push(formatDate(toDate, state.settings.dateFormat || 'DD MMM YYYY'));
+  if (toDate) parts.push(formatDate(toDate, state.settings.dateFormat || 'DD MMM YYYY', currentLang()));
   return parts.join(' — ');
 }
 
@@ -2998,7 +3386,7 @@ function simWarningHTML(project, step) {
   } else {
     detail = 'Isi rencana keberangkatan di langkah Kontrak Turun atau Edit project untuk menghitung deadline.';
   }
-  return `<div class="pt-sim-warning ${w.level}"><span class="pt-sim-warning-icon">⚠</span><div><div class="pt-sim-warning-rule">${escapeHTML(rule)}</div><div class="pt-sim-warning-detail">${detail}</div></div></div>`;
+  return `<div class="pt-sim-warning ${w.level}"><span class="pt-sim-warning-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v4M12 17.5v.5"/></svg></span><div><div class="pt-sim-warning-rule">${escapeHTML(rule)}</div><div class="pt-sim-warning-detail">${detail}</div></div></div>`;
 }
 
 function renderCandidatesBlock(p, step) {
@@ -3007,10 +3395,12 @@ function renderCandidatesBlock(p, step) {
     <div class="pt-candidates-head"><span>Kandidat lulus</span><span class="pt-candidates-count">${list.length}</span></div>
     ${list.length ? `<div class="pt-candidate-list">${list.map((c) => {
       const status = getCandidateStatus(c);
+      const student = getCandidateStudent(c);
+      const displayName = student && student.name ? student.name : c.name;
       return `<div class="pt-candidate-row">
-        <button type="button" class="pt-candidate-name" ${c.studentId ? `data-open-student="${escapeAttr(c.studentId)}"` : 'disabled'} title="Buka data siswa">${escapeHTML(c.name)}</button>
-        <button type="button" class="pill ${status === 'Cancelled' ? 'pill-red' : 'pill-green'} pt-candidate-status" data-pt-candidate-status="${escapeAttr(c.id)}" data-step-id="${escapeAttr(step.id)}" title="Klik untuk ubah status Active/Cancelled">${status}</button>
-        <button type="button" class="icon-btn pt-candidate-remove" data-pt-candidate-remove="${escapeAttr(c.id)}" data-step-id="${escapeAttr(step.id)}" title="Hapus kandidat" aria-label="Hapus kandidat">✕</button>
+        <button type="button" class="pt-candidate-name" ${c.studentId ? `data-open-student="${escapeAttr(c.studentId)}"` : 'disabled'} title="Buka data siswa">${escapeHTML(displayName)}</button>
+        <button type="button" class="pill ${candidateStatusClass(status)} pt-candidate-status" data-pt-candidate-status="${escapeAttr(c.id)}" data-step-id="${escapeAttr(step.id)}" title="Klik untuk ubah status Active/Cancelled">${escapeHTML(status)}</button>
+        <button type="button" class="icon-btn pt-candidate-remove" data-pt-candidate-remove="${escapeAttr(c.id)}" data-step-id="${escapeAttr(step.id)}" title="Hapus kandidat" aria-label="Hapus kandidat"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
       </div>`;
     }).join('')}</div>` : '<div class="pt-candidate-empty">Belum ada kandidat lulus.</div>'}
     <div class="pt-candidate-add">
@@ -3081,7 +3471,7 @@ function renderProjectStepHTML(p, step, applicable, simWarn) {
     extra = `<div class="pt-field"><label>Tanggal wawancara</label><input type="date" class="input pt-input" data-pt-interview="${escapeAttr(step.id)}" value="${escapeAttr(step.interviewDate || '')}"></div>`;
     if (step.interviewDate) {
       const d = getDeadlineInfo(step.interviewDate);
-      extraBadge = `<span class="pt-interview-badge ${d.level}" title="Jadwal wawancara">📅 Wawancara: ${escapeHTML(fmtDate(step.interviewDate))}</span>`;
+      extraBadge = `<span class="pt-interview-badge ${d.level}" title="Jadwal wawancara">Wawancara: ${escapeHTML(fmtDate(step.interviewDate))}</span>`;
     }
   }
 
@@ -3148,15 +3538,18 @@ function renderProjectDetailBody(id, { preserveScroll = false } = {}) {
         }).join('')}</div>` : ''}
       </div>
       <div class="pt-next-box ${p.status === 'Completed' || p.status === 'Cancelled' ? 'muted' : ''}">
-        <div class="pt-next-label">Perlu dilakukan / dicek</div>
-        <div class="pt-next-text">${escapeHTML(info.hint)}</div>
+        <div class="pt-next-box-main">
+          <div class="pt-next-label">Perlu dilakukan / dicek</div>
+          <div class="pt-next-text">${escapeHTML(info.hint)}</div>
+        </div>
+        ${info.nextStep && p.status !== 'Completed' && p.status !== 'Cancelled' ? `<button type="button" class="btn-secondary btn-sm pt-next-jump" data-pt-jump-next="${escapeAttr(info.nextStep.id)}">Lompat ke langkah</button>` : ''}
       </div>
       <div class="pt-detail-meta">
-        ${p.companyName ? `<span>🏢 ${escapeHTML(p.companyName)}</span>` : ''}
-        ${p.toDate ? `<span>📅 TO: ${escapeHTML(fmtDate(p.toDate))}</span>` : ''}
-        ${dep ? `<span>✈️ Rencana berangkat: ${escapeHTML(fmtDate(dep))}</span>` : ''}
-        ${p.dueDate ? `<span>🎯 Due: ${escapeHTML(fmtDate(p.dueDate))}</span>` : ''}
-        ${stale ? `<span class="pt-stale">🕒 ${escapeHTML(stale)}</span>` : ''}
+        ${p.companyName ? `<span>Perusahaan: ${escapeHTML(p.companyName)}</span>` : ''}
+        ${p.toDate ? `<span>TO: ${escapeHTML(fmtDate(p.toDate))}</span>` : ''}
+        ${dep ? `<span>Rencana berangkat: ${escapeHTML(fmtDate(dep))}</span>` : ''}
+        ${p.dueDate ? `<span>Target selesai: ${escapeHTML(fmtDate(p.dueDate))}</span>` : ''}
+        ${stale ? `<span class="pt-stale">${escapeHTML(stale)}</span>` : ''}
       </div>
     </div>
     ${p.description ? `<div class="pt-desc">${escapeHTML(p.description)}</div>` : ''}
@@ -3176,7 +3569,10 @@ function renderProjectDetailBody(id, { preserveScroll = false } = {}) {
       const pctTab = getStagePct(c);
       return `<button class="pt-stage-tab ${activeStage === key ? 'active' : ''}" data-pt-stage-tab="${escapeAttr(key)}" role="tab" aria-selected="${activeStage === key}" title="${c.done}/${c.total} langkah selesai"><span>${escapeHTML(label)}</span><span class="pt-stage-pct">${pctTab}%</span></button>`;
     };
-    html += `<div class="pt-stage-tabs" role="tablist">${tab('all', 'Semua', { done: info.done, total: info.total })}${WORKFLOW_STAGES.map((st) => tab(st, st, info.stageCounts[st] || { done: 0, total: 0 })).join('')}</div>`;
+    html += `<div class="pt-toolbar-row">
+      <div class="pt-stage-tabs" role="tablist">${tab('all', 'Semua', { done: info.done, total: info.total })}${WORKFLOW_STAGES.map((st) => tab(st, st, info.stageCounts[st] || { done: 0, total: 0 })).join('')}</div>
+      <label class="pt-filter-toggle"><input type="checkbox" data-pt-only-open ${state._projectOnlyOpen ? 'checked' : ''}><span>Hanya belum selesai</span></label>
+    </div>`;
     const stagesToRender = activeStage === 'all' ? WORKFLOW_STAGES : WORKFLOW_STAGES.filter((st) => st === activeStage);
     for (const stage of stagesToRender) {
       const stageSteps = p.workflow.filter((s) => s.stage === stage);
@@ -3184,11 +3580,21 @@ function renderProjectDetailBody(id, { preserveScroll = false } = {}) {
       const counts = info.stageCounts[stage] || { done: 0, total: 0 };
       html += `<section class="pt-stage-section" data-pt-stage="${escapeAttr(stage)}"><div class="pt-stage-head"><h3 class="pt-stage-title">${escapeHTML(stage)}</h3><span class="pt-stage-summary">${counts.done}/${counts.total} selesai · ${getStagePct(counts)}%</span></div>`;
       let lastGroup = '';
-      for (const step of stageSteps) {
-        const applicable = isStepApplicable(step, type);
+      const applicableSteps = stageSteps.filter((s) => isStepApplicable(s, type));
+      const naSteps = stageSteps.filter((s) => !isStepApplicable(s, type));
+      let renderedCount = 0;
+      for (const step of applicableSteps) {
+        if (state._projectOnlyOpen && step.done) continue;
         if (step.group && step.group !== lastGroup) html += `<div class="pt-group-title">${escapeHTML(step.group)}</div>`;
         lastGroup = step.group || '';
-        html += renderProjectStepHTML(p, step, applicable, getSimWarning(p));
+        html += renderProjectStepHTML(p, step, true, getSimWarning(p));
+        renderedCount += 1;
+      }
+      if (naSteps.length) {
+        html += `<details class="pt-na-fold"><summary>Tidak perlu untuk ${escapeHTML(type)} (${naSteps.length} langkah)</summary><div class="pt-na-list">${naSteps.map((step) => renderProjectStepHTML(p, step, false, null)).join('')}</div></details>`;
+      }
+      if (!renderedCount && !naSteps.length && state._projectOnlyOpen) {
+        html += '<div class="empty-state small"><p>Semua langkah di tahap ini sudah selesai.</p></div>';
       }
       html += '</section>';
     }
@@ -3243,6 +3649,7 @@ async function persistProjectChange(project, { toast = true, message = 'Tersimpa
     renderProjectDetailBody(project.id, { preserveScroll: true });
   }
   if (toast) showToast(message, 'success');
+  renderWorkflowApplyPicker();
 }
 
 async function maybeConfirmProjectComplete(projectId) {
@@ -3282,16 +3689,43 @@ async function applyWorkflowTemplateToProject(id) {
   renderBadges();
   const fresh = getProject(id);
   const info = getProjectWorkflowInfo(fresh);
-  state._openProjectId = id;
-  state._projectDetailStage = info.nextStep ? info.nextStep.stage : 'all';
-  renderProjectDetailBody(id);
-  renderProjectDetailFooter(id);
-  const body = document.getElementById('detailModalBody');
-  if (body) body.scrollTop = 0;
+  const detailOpen = document.getElementById('detailModal')?.classList.contains('show');
+  if (detailOpen) {
+    state._openProjectId = id;
+    state._projectDetailStage = info.nextStep ? info.nextStep.stage : 'all';
+    renderProjectDetailBody(id);
+    renderProjectDetailFooter(id);
+    const body = document.getElementById('detailModalBody');
+    if (body) body.scrollTop = 0;
+  }
+  renderWorkflowApplyPicker();
   showToast('Template alur diterapkan.', 'success');
 }
 
 async function onDetailModalClick(e) {
+  const jump = e.target.closest('[data-pt-jump-next]');
+  if (jump) {
+    e.preventDefault();
+    const pid = state._openProjectId;
+    const p = getProject(pid);
+    if (!p) return;
+    const step = getStepById(p, jump.getAttribute('data-pt-jump-next'));
+    if (!step) return;
+    state._projectDetailStage = step.stage;
+    state._projectOnlyOpen = false;
+    if (step.done) state._projectExpandedSteps.add(step.id);
+    state._projectExpandedSteps.add(step.id);
+    renderProjectDetailBody(pid, { preserveScroll: true });
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`#detailModalBody [data-step-id="${CSS.escape(step.id)}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.add('pt-step-highlight');
+        setTimeout(() => el.classList.remove('pt-step-highlight'), 1800);
+      }
+    });
+    return;
+  }
   const tab = e.target.closest('[data-pt-stage-tab]');
   if (tab) {
     const pid = state._openProjectId;
@@ -3387,6 +3821,13 @@ async function onDetailModalClick(e) {
 }
 
 async function onDetailModalChange(e) {
+  const onlyOpen = e.target.closest('[data-pt-only-open]');
+  if (onlyOpen) {
+    state._projectOnlyOpen = onlyOpen.checked;
+    const pid = state._openProjectId;
+    if (pid) renderProjectDetailBody(pid);
+    return;
+  }
   const dateEl = e.target.closest('[data-pt-date]');
   if (dateEl) {
     const p = getProject(state._openProjectId);
@@ -3509,17 +3950,16 @@ function renderProjects() {
   if (!list.length) {
     container.innerHTML = `
       <div class="empty-state" style="grid-column:1/-1;">
-        <div class="empty-icon">📁</div>
+        <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></div>
         <h3>${hasFilter ? 'Tidak ada project yang cocok' : 'Belum ada project'}</h3>
         <p>${hasFilter ? 'Coba ubah filter atau kata pencarian.' : 'Buat project pertama untuk mulai melacak alur rekrutmen sampai penerbangan.'}</p>
-        ${hasFilter ? '' : '<button class="btn-primary" data-new-project>+ Project baru</button>'}
+        ${hasFilter ? '' : '<button class="btn-primary" data-new-project>+ Proyek baru</button>'}
       </div>`;
     return;
   }
 
   container.innerHTML = list.map((p) => {
     const info = getProjectWorkflowInfo(p);
-    const type = getRecruitmentType(p);
     const dep = getProjectDepartureDate(p);
     const stale = info.staleDays > 7 ? `Belum update ${info.staleDays} hari` : '';
     const simWarn = getSimWarning(p);
@@ -3535,19 +3975,16 @@ function renderProjects() {
             <div class="pt-card-badges">
               ${recruitmentTypePill(p)}
               ${statusPill(p.status)}
-              ${getProjectKumiai(p) ? `<span class="pill pill-slate" title="Kumiai">Kumiai: ${escapeHTML(getProjectKumiai(p))}</span>` : ''}
               ${info.currentStage ? `<span class="pill pill-slate">Tahap ${escapeHTML(info.currentStage)}</span>` : ''}
             </div>
             <div class="project-name">${escapeHTML(p.name)}</div>
-            ${p.companyName ? `<div class="pt-card-company">🏢 ${escapeHTML(p.companyName)}</div>` : ''}
           </div>
-          ${showSimFlag ? `<span class="pt-sim-flag ${simWarn.level}" title="${escapeAttr(simWarn.level === 'overdue' ? 'Deadline SIM sudah lewat' : 'Deadline SIM dekat')}">⚠ SIM</span>` : ''}
+          ${showSimFlag ? `<span class="pt-sim-flag ${simWarn.level}" title="${escapeAttr(simWarn.level === 'overdue' ? 'Deadline SIM sudah lewat' : 'Deadline SIM dekat')}">SIM</span>` : ''}
         </div>
         <div class="project-meta">
-          <span>📅 TO: ${p.toDate ? escapeHTML(fmtDate(p.toDate)) : 'belum ada'}</span>
-          ${dep ? `<span>✈️ Berangkat: ${escapeHTML(fmtDate(dep))}</span>` : ''}
-          ${p.dueDate ? `<span class="${overdue ? 'meta-overdue' : ''}">🎯 ${escapeHTML(fmtDate(p.dueDate))}${overdue ? ' (overdue)' : ''}</span>` : ''}
-          ${stale ? `<span class="pt-stale">🕒 ${escapeHTML(stale)}</span>` : ''}
+          ${dep ? `<span>Berangkat: ${escapeHTML(fmtDate(dep))}</span>` : ''}
+          ${p.dueDate ? `<span class="${overdue ? 'meta-overdue' : ''}">Deadline project: ${escapeHTML(fmtDate(p.dueDate))}${overdue ? ' (terlambat)' : ''}</span>` : ''}
+          ${stale ? `<span class="pt-stale">${escapeHTML(stale)}</span>` : ''}
         </div>
         ${deadlineChip ? `<div class="pt-card-deadline-row">${deadlineChip}</div>` : ''}
         <div class="project-progress">
@@ -3556,7 +3993,7 @@ function renderProjects() {
             <strong>${info.pct}%</strong>
           </div>
           <div class="progress-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
-          <div class="pt-card-status">${info.pct}% · ${escapeHTML(info.statusText)}</div>
+          <div class="pt-card-status">${escapeHTML(info.statusText)}</div>
           ${stagePcts ? `<div class="pt-card-stage-pcts">${escapeHTML(stagePcts)}</div>` : ''}
         </div>
         <div class="pt-card-hint">
@@ -3564,7 +4001,7 @@ function renderProjects() {
           <div>${escapeHTML(info.hint)}</div>
         </div>
         <div class="project-card-footer">
-          <span class="project-task-count">${info.hasWorkflow ? `${info.done}/${info.total} langkah selesai` : (info.total ? `${info.done}/${info.total} task selesai` : 'Belum ada alur')} · ${escapeHTML(type)}</span>
+          <span class="pt-card-open">Buka detail <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
           <div style="display:flex;gap:4px;">
             <button class="row-action-btn" data-edit-project="${p.id}" title="Edit">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
@@ -3594,11 +4031,11 @@ function openProjectModal(id = null) {
   document.getElementById('projectDepartureDate').value = '';
   state._projectNameTouched = false;
   document.getElementById('btnDeleteProject').style.display = 'none';
-  document.getElementById('projectModalTitle').textContent = 'New project';
+  document.getElementById('projectModalTitle').textContent = 'Proyek baru';
   if (id) {
     const p = state.projects.find((x) => x.id === id);
-    if (!p) { showToast('Project not found.', 'error'); return; }
-    document.getElementById('projectModalTitle').textContent = 'Edit project';
+    if (!p) { showToast('Project tidak ditemukan.', 'error'); return; }
+    document.getElementById('projectModalTitle').textContent = 'Edit proyek';
     document.getElementById('projectId').value = p.id;
     document.getElementById('projectRecruitmentType').value = getRecruitmentType(p);
     const kumiaiName = getProjectKumiai(p);
@@ -3626,7 +4063,7 @@ async function saveProject() {
   const name = document.getElementById('projectName').value.trim();
   const recruitmentType = document.getElementById('projectRecruitmentType').value;
   if (!RECRUITMENT_TYPES.includes(recruitmentType)) { showToast('Jenis rekrutmen wajib dipilih.', 'error'); document.getElementById('projectRecruitmentType').focus(); return; }
-  if (!name) { showToast('Project name is required.', 'error'); document.getElementById('projectName').focus(); return; }
+  if (!name) { showToast('Nama project wajib diisi.', 'error'); document.getElementById('projectName').focus(); return; }
   if (!validateCustomFields('projects')) return;
   const existing = id ? state.projects.find((p) => p.id === id) : null;
   const now = nowISO();
@@ -3662,17 +4099,22 @@ async function saveProject() {
   await loadAll();
   closeModal('projectModal');
   renderAll();
-  showToast(existing ? 'Project updated.' : 'Project created.', 'success');
+  showToast(existing ? 'Project diperbarui.' : 'Project dibuat.', 'success');
+  if (!existing) openProjectDetail(p.id);
 }
 
-async function deleteProjectById(id) {
+async function deleteProjectWithUndo(id, { closeModalId = null } = {}) {
   const p = state.projects.find((x) => x.id === id);
   if (!p) return;
   const taskCount = state.tasks.filter((t) => t.projectId === id && !t.archivedAt).length;
   const docCount = state.documents.filter((d) => d.projectId === id).length;
-  const ok = await confirmDialog({ title: 'Delete project', message: `Delete "${p.name}"? Related tasks/documents will remain but will no longer be linked to this project.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus project?', message: `Hapus "${p.name}"? Task/dokumen terkait tetap ada tetapi tidak lagi tertaut ke project ini.${taskCount || docCount ? ` (${taskCount} task, ${docCount} dokumen tertaut)` : ''}`, okText: 'Hapus', danger: true });
   if (!ok) return;
-  // unlink tasks/docs
+  const snap = {
+    project: JSON.parse(JSON.stringify(p)),
+    tasks: state.tasks.filter((t) => t.projectId === id).map((t) => ({ ...t })),
+    documents: state.documents.filter((d) => d.projectId === id).map((d) => ({ ...d })),
+  };
   const tasksToUpdate = state.tasks.filter((t) => t.projectId === id);
   for (const t of tasksToUpdate) { t.projectId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
   const docsToUpdate = state.documents.filter((d) => d.projectId === id);
@@ -3680,29 +4122,31 @@ async function deleteProjectById(id) {
   await dbDelete('projects', id);
   await logActivity('project', id, 'deleted', `Deleted project "${p.name}"`);
   await loadAll();
+  if (closeModalId) closeModal(closeModalId);
   renderAll();
-  showToast('Project deleted.', 'success');
+  showToast('Project dihapus.', 'success', {
+    action: {
+      label: 'Urungkan',
+      onClick: async () => {
+        await dbPut('projects', snap.project);
+        for (const t of snap.tasks) await dbPut('tasks', t);
+        for (const d of snap.documents) await dbPut('documents', d);
+        await loadAll();
+        renderAll();
+        showToast('Penghapusan dibatalkan.', 'success');
+      },
+    },
+  });
+}
+
+async function deleteProjectById(id) {
+  await deleteProjectWithUndo(id);
 }
 
 async function deleteProjectFromModal() {
   const id = document.getElementById('projectId').value;
   if (!id) return;
-  const p = state.projects.find((x) => x.id === id);
-  if (!p) return;
-  const taskCount = state.tasks.filter((t) => t.projectId === id && !t.archivedAt).length;
-  const docCount = state.documents.filter((d) => d.projectId === id).length;
-  const ok = await confirmDialog({ title: 'Delete project', message: `Delete "${p.name}"? Related tasks/documents will remain but will no longer be linked to this project.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
-  if (!ok) return;
-  const tasksToUpdate = state.tasks.filter((t) => t.projectId === id);
-  for (const t of tasksToUpdate) { t.projectId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
-  const docsToUpdate = state.documents.filter((d) => d.projectId === id);
-  for (const d of docsToUpdate) { d.projectId = ''; await dbPut('documents', d); }
-  await dbDelete('projects', id);
-  await logActivity('project', id, 'deleted', `Deleted project "${p.name}"`);
-  await loadAll();
-  closeModal('projectModal');
-  renderAll();
-  showToast('Project deleted.', 'success');
+  await deleteProjectWithUndo(id, { closeModalId: 'projectModal' });
 }
 
 function openProjectDetail(id) {
@@ -3710,6 +4154,7 @@ function openProjectDetail(id) {
   if (!p) return;
   state._openProjectId = id;
   state._projectDetailStage = 'all';
+  state._projectOnlyOpen = false;
   state._projectExpandedSteps = new Set();
   document.getElementById('detailModalTitle').textContent = p.name;
   document.getElementById('detailModalSubtitle').textContent = 'Project Track';
@@ -3788,7 +4233,7 @@ function openDocumentModal(id = null) {
   resetDocumentModal();
   if (id) {
     const d = state.documents.find((x) => x.id === id);
-    if (!d) { showToast('Document not found.', 'error'); return; }
+    if (!d) { showToast('Dokumen tidak ditemukan.', 'error'); return; }
     document.getElementById('documentModalTitle').textContent = 'Edit document';
     document.getElementById('documentId').value = d.id;
     document.getElementById('documentName').value = d.documentName || '';
@@ -3857,7 +4302,7 @@ function onDocChecklistClick(e) {
 async function saveDocument() {
   const id = document.getElementById('documentId').value.trim();
   const name = document.getElementById('documentName').value.trim();
-  if (!name) { showToast('Document name is required.', 'error'); document.getElementById('documentName').focus(); return; }
+  if (!name) { showToast('Nama dokumen wajib diisi.', 'error'); document.getElementById('documentName').focus(); return; }
   if (!validateCustomFields('documents')) return;
   const existing = id ? state.documents.find((d) => d.id === id) : null;
   const now = nowISO();
@@ -3893,13 +4338,13 @@ async function saveDocument() {
   await loadAll();
   closeModal('documentModal');
   renderAll();
-  showToast(existing ? 'Document updated.' : 'Document created.', 'success');
+  showToast(existing ? 'Dokumen diperbarui.' : 'Dokumen dibuat.', 'success');
 }
 
 async function deleteDocumentById(id) {
   const d = state.documents.find((x) => x.id === id);
   if (!d) return;
-  const ok = await confirmDialog({ title: 'Delete document', message: `Delete "${d.documentName}"?`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus dokumen', message: `Hapus "${d.documentName}"?`, okText: 'Hapus', danger: true });
   if (!ok) return;
   const checks = state.docChecklists.filter((c) => c.documentId === id).map((c) => c.id);
   if (checks.length) await dbBulkDelete('doc_checklists', checks);
@@ -3909,7 +4354,7 @@ async function deleteDocumentById(id) {
   await logActivity('document', id, 'deleted', `Deleted document "${d.documentName}"`);
   await loadAll();
   renderAll();
-  showToast('Document deleted.', 'success');
+  showToast('Dokumen dihapus.', 'success');
 }
 
 async function deleteDocumentFromModal() {
@@ -3917,7 +4362,7 @@ async function deleteDocumentFromModal() {
   if (!id) return;
   const d = state.documents.find((x) => x.id === id);
   if (!d) return;
-  const ok = await confirmDialog({ title: 'Delete document', message: `Delete "${d.documentName}"?`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus dokumen', message: `Hapus "${d.documentName}"?`, okText: 'Hapus', danger: true });
   if (!ok) return;
   const checks = state.docChecklists.filter((c) => c.documentId === id).map((c) => c.id);
   if (checks.length) await dbBulkDelete('doc_checklists', checks);
@@ -3928,7 +4373,7 @@ async function deleteDocumentFromModal() {
   await loadAll();
   closeModal('documentModal');
   renderAll();
-  showToast('Document deleted.', 'success');
+  showToast('Dokumen dihapus.', 'success');
 }
 /* ------------------------------------------------------------------ */
 /* Students                                                           */
@@ -3954,9 +4399,11 @@ function renderStudents() {
     tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon">🎓</div><h3>No students found</h3><p>Add a student to track their process.</p></div></td></tr>`;
     return;
   }
-  tbody.innerHTML = list.map((s) => `
+  tbody.innerHTML = list.map((s) => {
+    const origin = getStudentOrigin(s);
+    return `
     <tr>
-      <td><span class="table-link" data-open-student="${s.id}">${escapeHTML(s.name)}</span></td>
+      <td><span class="table-link" data-open-student="${s.id}">${escapeHTML(s.name)}</span>${origin ? `<div class="td-sub">${escapeHTML(origin)}</div>` : ''}</td>
       <td class="td-muted">${escapeHTML(s.internalCode || '—')}</td>
       <td class="td-muted">${escapeHTML(s.companyName || '—')}</td>
       <td class="td-muted">${escapeHTML(s.programType || '—')}</td>
@@ -3966,7 +4413,8 @@ function renderStudents() {
         <button class="row-action-btn" data-edit-student="${s.id}" title="Edit"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg></button>
         <button class="row-action-btn danger" data-delete-student="${s.id}" title="Delete"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg></button>
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
 }
 
 function openStudentModal(id = null) {
@@ -3977,6 +4425,11 @@ function openStudentModal(id = null) {
   document.getElementById('studentCompany').value = '';
   document.getElementById('studentJob').value = '';
   document.getElementById('studentProgram').value = '';
+  const programSel = document.getElementById('studentProgram');
+  if (programSel) {
+    const base = ['<option value="">—</option>'].concat(RECRUITMENT_TYPES.map((t) => `<option value="${escapeAttr(t)}">${escapeHTML(t)}</option>`));
+    programSel.innerHTML = base.join('');
+  }
   document.getElementById('studentStatus').value = 'Active';
   document.getElementById('studentNotes').value = '';
   document.getElementById('btnDeleteStudent').style.display = 'none';
@@ -3985,7 +4438,7 @@ function openStudentModal(id = null) {
   document.getElementById('studentStage').innerHTML = stages.map((s) => `<option value="${escapeAttr(s)}">${escapeHTML(s)}</option>`).join('');
   if (id) {
     const s = state.students.find((x) => x.id === id);
-    if (!s) { showToast('Student not found.', 'error'); return; }
+    if (!s) { showToast('Siswa tidak ditemukan.', 'error'); return; }
     document.getElementById('studentModalTitle').textContent = 'Edit student';
     document.getElementById('studentId').value = s.id;
     document.getElementById('studentName').value = s.name || '';
@@ -3993,7 +4446,15 @@ function openStudentModal(id = null) {
     document.getElementById('studentCompany').value = s.companyName || '';
     document.getElementById('studentJob').value = s.jobCategory || '';
     document.getElementById('studentProgram').value = s.programType || '';
+    if (s.programType && document.getElementById('studentProgram').value !== s.programType) {
+      document.getElementById('studentProgram').insertAdjacentHTML('beforeend', `<option value="${escapeAttr(s.programType)}">${escapeHTML(s.programType)}</option>`);
+      document.getElementById('studentProgram').value = s.programType;
+    }
     document.getElementById('studentStatus').value = s.status || 'Active';
+    if (document.getElementById('studentStatus').value !== (s.status || 'Active')) {
+      document.getElementById('studentStatus').insertAdjacentHTML('beforeend', `<option value="${escapeAttr(s.status || '')}">${escapeHTML(s.status || '')}</option>`);
+      document.getElementById('studentStatus').value = s.status || 'Active';
+    }
     document.getElementById('studentStage').value = s.currentStage || stages[0] || '';
     document.getElementById('studentNotes').value = s.notes || '';
     document.getElementById('btnDeleteStudent').style.display = '';
@@ -4005,7 +4466,7 @@ function openStudentModal(id = null) {
 async function saveStudent() {
   const id = document.getElementById('studentId').value.trim();
   const name = document.getElementById('studentName').value.trim();
-  if (!name) { showToast('Student name is required.', 'error'); document.getElementById('studentName').focus(); return; }
+  if (!name) { showToast('Nama siswa wajib diisi.', 'error'); document.getElementById('studentName').focus(); return; }
   if (!validateCustomFields('students')) return;
   const existing = id ? state.students.find((s) => s.id === id) : null;
   const now = nowISO();
@@ -4028,7 +4489,31 @@ async function saveStudent() {
   await loadAll();
   closeModal('studentModal');
   renderAll();
-  showToast(existing ? 'Student updated.' : 'Student added.', 'success');
+  showToast(existing ? 'Siswa diperbarui.' : 'Siswa ditambahkan.', 'success');
+}
+
+async function removeStudentReferences(studentId) {
+  for (const t of state.tasks.filter((t) => t.studentId === studentId)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
+  for (const d of state.documents.filter((d) => d.studentId === studentId)) { d.studentId = ''; await dbPut('documents', d); }
+  for (const p of state.projects) {
+    let changed = false;
+    for (const st of (p.workflow || [])) {
+      if (Array.isArray(st.candidates) && st.candidates.some((c) => c.studentId === studentId)) {
+        st.candidates = st.candidates.filter((c) => c.studentId !== studentId);
+        changed = true;
+      }
+    }
+    if (changed) { p.updatedAt = nowISO(); await dbPut('projects', p); }
+  }
+}
+
+function getStudentOrigin(s) {
+  if (!s) return '';
+  const project = s.projectId ? state.projects.find((p) => p.id === s.projectId) : null;
+  const parts = [];
+  if (project) parts.push(`Proyek: ${project.name}`);
+  if (s.kumiai) parts.push(`Kumiai: ${s.kumiai}`);
+  return parts.join(' · ');
 }
 
 async function deleteStudentById(id) {
@@ -4036,15 +4521,17 @@ async function deleteStudentById(id) {
   if (!s) return;
   const taskCount = state.tasks.filter((t) => t.studentId === id && !t.archivedAt).length;
   const docCount = state.documents.filter((d) => d.studentId === id).length;
-  const ok = await confirmDialog({ title: 'Delete student', message: `Delete "${s.name}"? Linked tasks/documents will remain but will be unlinked.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus siswa?', message: `Hapus "${s.name}"? Task/dokumen terkait tetap ada tetapi tautannya dilepas.${taskCount || docCount ? ` (${taskCount} task, ${docCount} dokumen tertaut)` : ''}`, okText: 'Hapus', danger: true });
   if (!ok) return;
-  for (const t of state.tasks.filter((t) => t.studentId === id)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
-  for (const d of state.documents.filter((d) => d.studentId === id)) { d.studentId = ''; await dbPut('documents', d); }
+  const snap = snapshotStudentDeletion(id);
+  await removeStudentReferences(id);
   await dbDelete('students', id);
   await logActivity('student', id, 'deleted', `Deleted student "${s.name}"`);
   await loadAll();
   renderAll();
-  showToast('Student deleted.', 'success');
+  showToast('Siswa dihapus.', 'success', {
+    action: { label: 'Urungkan', onClick: () => restoreStudentDeletion(snap) },
+  });
 }
 
 async function deleteStudentFromModal() {
@@ -4054,16 +4541,18 @@ async function deleteStudentFromModal() {
   if (!st) return;
   const taskCount = state.tasks.filter((t) => t.studentId === id && !t.archivedAt).length;
   const docCount = state.documents.filter((d) => d.studentId === id).length;
-  const ok = await confirmDialog({ title: 'Delete student', message: `Delete "${st.name}"? Linked tasks/documents will remain but will be unlinked.${taskCount || docCount ? ` (${taskCount} task(s), ${docCount} document(s) linked)` : ''}`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus siswa?', message: `Hapus "${st.name}"? Task/dokumen terkait tetap ada tetapi tautannya dilepas.${taskCount || docCount ? ` (${taskCount} task, ${docCount} dokumen tertaut)` : ''}`, okText: 'Hapus', danger: true });
   if (!ok) return;
-  for (const t of state.tasks.filter((t) => t.studentId === id)) { t.studentId = ''; t.updatedAt = nowISO(); await dbPut('tasks', t); }
-  for (const d of state.documents.filter((d) => d.studentId === id)) { d.studentId = ''; await dbPut('documents', d); }
+  const snap = snapshotStudentDeletion(id);
+  await removeStudentReferences(id);
   await dbDelete('students', id);
   await logActivity('student', id, 'deleted', `Deleted student "${st.name}"`);
   await loadAll();
   closeModal('studentModal');
   renderAll();
-  showToast('Student deleted.', 'success');
+  showToast('Siswa dihapus.', 'success', {
+    action: { label: 'Urungkan', onClick: () => restoreStudentDeletion(snap) },
+  });
 }
 
 function openStudentDetail(id) {
@@ -4118,48 +4607,6 @@ function openStudentDetail(id) {
   openModal('detailModal');
 }
 /* ------------------------------------------------------------------ */
-/* Quick Add                                                          */
-/* ------------------------------------------------------------------ */
-function openQuickAdd() {
-  document.getElementById('qaTitle').value = '';
-  document.getElementById('qaDueDate').value = '';
-  document.getElementById('qaPriority').value = state.settings.defaultPriority || 'Medium';
-  openModal('quickAddModal');
-}
-
-async function saveQuickAdd() {
-  const title = document.getElementById('qaTitle').value.trim();
-  if (!title) { showToast('Task title is required.', 'error'); document.getElementById('qaTitle').focus(); return; }
-  const now = nowISO();
-  const task = {
-    id: uid(),
-    title,
-    description: '',
-    categoryId: '',
-    priority: document.getElementById('qaPriority').value || state.settings.defaultPriority || 'Medium',
-    status: 'Inbox',
-    createdAt: now,
-    updatedAt: now,
-    startDate: '',
-    dueDate: document.getElementById('qaDueDate').value || '',
-    completedAt: '',
-    projectId: '',
-    studentId: '',
-    documentId: '',
-    relatedPerson: '',
-    notes: '',
-    reminderDate: '',
-    tags: '',
-    archivedAt: '',
-  };
-  await dbPut('tasks', task);
-  await logActivity('task', task.id, 'created', `Captured task "${task.title}"`, 'Quick add');
-  await loadAll();
-  closeModal('quickAddModal');
-  renderAll();
-  showToast('Task added to Inbox.', 'success');
-}
-/* ------------------------------------------------------------------ */
 /* Calendar                                                           */
 /* ------------------------------------------------------------------ */
 function shiftCalendar(dir) {
@@ -4199,6 +4646,10 @@ function getCalendarItems(year = state.calendar.year) {
     if (p.dueDate && p.status !== 'Completed' && p.status !== 'Cancelled') {
       items.push({ type: 'project', date: p.dueDate, title: `${p.name} due`, id: p.id, status: p.status, meta: 'Project deadline' });
     }
+  }
+  for (const it of getWorkflowDateItems()) {
+    if (it.extraType === 'project_due') continue; // already added above as project due date
+    items.push({ type: 'workflow', subtype: it.extraType, date: it.date, title: it.title, id: it.projectId, meta: it.label });
   }
   for (const ev of state.events) {
     if (ev.date) items.push({ type: 'event', date: ev.date, endDate: ev.endDate || '', title: ev.title, id: ev.id, time: ev.time || '', meta: ev.description || 'Event' });
@@ -4242,7 +4693,7 @@ function renderCalendar() {
   dayView.style.display = view === 'day' ? '' : 'none';
 
   if (view === 'month') {
-    label.textContent = monthLabel(year, month);
+    label.textContent = monthLabel(year, month, currentLang());
     const cells = getMonthMatrix(year, month);
     monthGrid.innerHTML = cells.map((cell) => {
       const dateStr = toISODate(cell.date);
@@ -4264,7 +4715,7 @@ function renderCalendar() {
   } else if (view === 'week') {
     const start = parseDateInput(selected) || new Date();
     const days = getWeekDates(start);
-    label.textContent = `${formatDate(toISODate(days[0]), state.settings.dateFormat)} – ${formatDate(toISODate(days[6]), state.settings.dateFormat)}`;
+    label.textContent = `${formatDate(toISODate(days[0]), state.settings.dateFormat, currentLang())} - ${formatDate(toISODate(days[6]), state.settings.dateFormat, currentLang())}`;
     weekView.innerHTML = days.map((d) => {
       const dateStr = toISODate(d);
       const dayItems = items.filter((it) => isItemOnDate(it, dateStr));
@@ -4273,7 +4724,7 @@ function renderCalendar() {
           <div class="week-row-header">
             <div>
               <div class="week-row-day">${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d.getDay()]}${isToday(dateStr) ? ' <span class="pill pill-blue">Today</span>' : ''}</div>
-              <div class="week-row-date">${escapeHTML(formatDateLong(dateStr))}</div>
+              <div class="week-row-date">${escapeHTML(formatDateLong(dateStr, currentLang()))}</div>
             </div>
             <span class="pill pill-gray">${dayItems.length}</span>
           </div>
@@ -4285,7 +4736,7 @@ function renderCalendar() {
   } else {
     const d = parseDateInput(selected) || new Date();
     const dateStr = toISODate(d);
-    label.textContent = formatDateLong(dateStr);
+    label.textContent = formatDateLong(dateStr, currentLang());
     const dayItems = items.filter((it) => isItemOnDate(it, dateStr)).sort((a,b)=> (a.time||'').localeCompare(b.time||''));
     dayView.innerHTML = dayItems.length ? dayItems.map((it) => `
       <div class="week-row">
@@ -4303,8 +4754,8 @@ function isItemOnDate(it, dateStr) {
 }
 
 function agendaItemHTML(it) {
-  const label = { task: 'Task', followup: 'Follow-up', project: 'Project', event: 'Event', holiday: 'Holiday' }[it.type] || 'Item';
-  const action = it.type === 'task' ? `data-open-task="${it.id}"` : it.type === 'followup' ? `data-open-followup="${it.id}"` : it.type === 'project' ? `data-open-project="${it.id}"` : it.type === 'event' ? (it.recurring ? `data-edit-recurring="${it.id}"` : `data-open-event="${it.id}"`) : '';
+  const label = { task: 'Task', followup: 'Follow-up', project: 'Project', workflow: 'Project', event: 'Event', holiday: 'Holiday' }[it.type] || 'Item';
+  const action = it.type === 'task' ? `data-open-task="${it.id}"` : it.type === 'followup' ? `data-open-followup="${it.id}"` : (it.type === 'project' || it.type === 'workflow') ? `data-open-project="${it.id}"` : it.type === 'event' ? (it.recurring ? `data-edit-recurring="${it.id}"` : `data-open-event="${it.id}"`) : '';
   return `
     <div class="agenda-item">
       <span class="agenda-dot ${it.type}"></span>
@@ -4323,8 +4774,9 @@ function renderCalendarAgenda(dateStr, items) {
   const d = parseDateInput(dateStr) || new Date();
   const iso = toISODate(d);
   const holidayName = getHolidayName(iso);
-  label.textContent = formatDateLong(iso);
-  sub.textContent = (isToday(dateStr) ? 'Today' : relativeDueLabel(dateStr)) + (holidayName ? ` · ${holidayName}` : '');
+  label.textContent = formatDateLong(iso, currentLang());
+  const todayLabel = currentLang() === 'id' ? 'Hari ini' : 'Today';
+  sub.textContent = (isToday(dateStr) ? todayLabel : relativeDueLabel(dateStr, currentLang())) + (holidayName ? ` · ${holidayName}` : '');
   const dayItems = (items || getCalendarItems()).filter((it) => isItemOnDate(it, dateStr));
   if (!dayItems.length) {
     el.innerHTML = `<div class="empty-state small"><p>No agenda for this day.</p><button class="btn-secondary btn-sm" id="calAddOnDay" style="margin-top:10px;">Add event</button></div>`;
@@ -4350,7 +4802,7 @@ function openEventModal(id = null, presetDate = null) {
   document.getElementById('eventModalTitle').textContent = 'New event';
   if (id) {
     const ev = state.events.find((x) => x.id === id);
-    if (!ev) { showToast('Event not found.', 'error'); return; }
+    if (!ev) { showToast('Event tidak ditemukan.', 'error'); return; }
     document.getElementById('eventModalTitle').textContent = 'Edit event';
     document.getElementById('eventId').value = ev.id;
     document.getElementById('eventTitle').value = ev.title || '';
@@ -4367,7 +4819,7 @@ function openEventModal(id = null, presetDate = null) {
 async function saveEvent() {
   const id = document.getElementById('eventId').value.trim();
   const title = document.getElementById('eventTitle').value.trim();
-  if (!title) { showToast('Event title is required.', 'error'); document.getElementById('eventTitle').focus(); return; }
+  if (!title) { showToast('Judul event wajib diisi.', 'error'); document.getElementById('eventTitle').focus(); return; }
   const existing = id ? state.events.find((e) => e.id === id) : null;
   const now = nowISO();
   const ev = {
@@ -4389,7 +4841,7 @@ async function saveEvent() {
   const d = parseDateInput(ev.date);
   if (d) { state.calendar.year = d.getFullYear(); state.calendar.month = d.getMonth(); }
   renderAll();
-  showToast(existing ? 'Event updated.' : 'Event created.', 'success');
+  showToast(existing ? 'Event diperbarui.' : 'Event dibuat.', 'success');
 }
 
 async function deleteEventFromModal() {
@@ -4397,14 +4849,14 @@ async function deleteEventFromModal() {
   if (!id) return;
   const ev = state.events.find((x) => x.id === id);
   if (!ev) return;
-  const ok = await confirmDialog({ title: 'Delete event', message: `Delete "${ev.title}"?`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus event', message: `Hapus "${ev.title}"?`, okText: 'Hapus', danger: true });
   if (!ok) return;
   await dbDelete('events', id);
   await logActivity('system', id, 'deleted', `Deleted event "${ev.title}"`);
   await loadAll();
   closeModal('eventModal');
   renderAll();
-  showToast('Event deleted.', 'success');
+  showToast('Event dihapus.', 'success');
 }
 /* ------------------------------------------------------------------ */
 /* Recurring tasks                                                    */
@@ -4482,7 +4934,7 @@ function openRecurringModal(id = null) {
 
   if (id) {
     const r = state.recurring.find((x) => x.id === id);
-    if (!r) { showToast('Recurring template not found.', 'error'); return; }
+    if (!r) { showToast('Template berulang tidak ditemukan.', 'error'); return; }
     document.getElementById('recurringModalTitle').textContent = 'Edit recurring task';
     document.getElementById('recurringId').value = r.id;
     document.getElementById('recurringTitle').value = r.title || '';
@@ -4511,7 +4963,7 @@ function syncRecurringForm() {
 async function saveRecurring() {
   const id = document.getElementById('recurringId').value.trim();
   const title = document.getElementById('recurringTitle').value.trim();
-  if (!title) { showToast('Title is required.', 'error'); document.getElementById('recurringTitle').focus(); return; }
+  if (!title) { showToast('Judul wajib diisi.', 'error'); document.getElementById('recurringTitle').focus(); return; }
   const existing = id ? state.recurring.find((r) => r.id === id) : null;
   const frequency = document.getElementById('recurringFrequency').value;
   const interval = Math.max(1, parseInt(document.getElementById('recurringInterval').value, 10) || 1);
@@ -4544,7 +4996,7 @@ async function saveRecurring() {
   await loadAll();
   closeModal('recurringModal');
   renderAll();
-  showToast(existing ? 'Recurring task updated.' : 'Recurring task created.', 'success');
+  showToast(existing ? 'Task berulang diperbarui.' : 'Task berulang dibuat.', 'success');
   // generate immediately if due
   generateRecurringIfDue();
 }
@@ -4563,13 +5015,13 @@ async function toggleRecurringActive(id) {
 async function deleteRecurringById(id) {
   const r = state.recurring.find((x) => x.id === id);
   if (!r) return;
-  const ok = await confirmDialog({ title: 'Delete recurring task', message: `Delete recurring template "${r.title}"? Previously generated tasks will not be deleted.`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus task berulang', message: `Hapus template berulang "${r.title}"? Task yang sudah dibuat tidak ikut dihapus.`, okText: 'Hapus', danger: true });
   if (!ok) return;
   await dbDelete('recurring', id);
   await logActivity('recurring', id, 'deleted', `Deleted recurring task "${r.title}"`);
   await loadAll();
   renderAll();
-  showToast('Recurring task deleted.', 'success');
+  showToast('Task berulang dihapus.', 'success');
 }
 
 async function deleteRecurringFromModal() {
@@ -4719,7 +5171,7 @@ async function runRecurringNow(id) {
   const occ = r.nextOccurrence || todayISO();
   // avoid duplicate for same occ
   const exists = state.tasks.find((t) => t.recurringId === r.id && t.recurringOccurrence === occ && !t.archivedAt);
-  if (exists) { showToast('This occurrence was already generated.', 'warning'); return; }
+  if (exists) { showToast('Kemunculan ini sudah pernah dibuat.', 'warning'); return; }
   const now = nowISO();
   const task = {
     id: uid(),
@@ -4745,7 +5197,7 @@ async function runRecurringNow(id) {
   await logActivity('recurring', r.id, 'generated', `Generated task "${r.title}" (manual run)`, occ);
   await loadAll();
   renderAll();
-  showToast('Task generated.', 'success');
+  showToast('Task dibuat.', 'success');
 }
 /* ------------------------------------------------------------------ */
 /* Activity / Archive                                                 */
@@ -4824,13 +5276,13 @@ async function unarchiveTask(id) {
   await logActivity('task', t.id, 'updated', `Restored task "${t.title}" from archive`);
   await loadAll();
   renderAll();
-  showToast('Task restored.', 'success');
+  showToast('Task dipulihkan.', 'success');
 }
 
 async function deleteArchivedTask(id) {
   const t = getTask(id);
   if (!t) return;
-  const ok = await confirmDialog({ title: 'Delete task permanently', message: `Permanently delete "${t.title}"? This cannot be undone.`, okText: 'Delete permanently', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus task permanen', message: `Hapus "${t.title}" secara permanen? Tidak dapat dibatalkan.`, okText: 'Hapus permanen', danger: true });
   if (!ok) return;
   const subs = state.subtasks.filter((s) => s.taskId === id).map((s) => s.id);
   if (subs.length) await dbBulkDelete('subtasks', subs);
@@ -4838,7 +5290,7 @@ async function deleteArchivedTask(id) {
   await logActivity('task', id, 'deleted', `Permanently deleted archived task "${t.title}"`);
   await loadAll();
   renderAll();
-  showToast('Task deleted permanently.', 'success');
+  showToast('Task dihapus permanen.', 'success');
 }
 
 /* ------------------------------------------------------------------ */
@@ -4900,7 +5352,7 @@ async function syncHolidays(country, year, { silent = false } = {}) {
   byCountry[String(year)] = map;
   cache[country] = byCountry;
   await saveSetting('holidayCache', cache);
-  if (!silent) showToast(`${HOLIDAY_COUNTRIES[country]?.name || country} holidays synced for ${year}.`, 'success');
+  if (!silent) showToast(`Hari libur ${HOLIDAY_COUNTRIES[country]?.name || country} tahun ${year} tersinkron.`, 'success');
   return true;
 }
 
@@ -5040,7 +5492,7 @@ function validateCustomFields(entity) {
     const el = container.querySelector(`[data-cf-id="${CSS.escape(def.id)}"]`);
     if (!el) continue;
     const empty = def.type === 'checkbox' ? !el.checked : !String(el.value || '').trim();
-    if (empty) { showToast(`"${def.label}" is required.`, 'error'); el.focus?.(); return false; }
+    if (empty) { showToast(`"${def.label}" wajib diisi.`, 'error'); el.focus?.(); return false; }
   }
   return true;
 }
@@ -5090,33 +5542,33 @@ async function addCustomFieldDef(entity) {
   const label = labelEl.value.trim();
   const type = (typeEl?.value || 'text').trim();
   const options = (optEl?.value || '').trim();
-  if (!label) { showToast('Field label is required.', 'error'); labelEl.focus(); return; }
-  if (type === 'select' && !options) { showToast('Dropdown options are required (comma separated).', 'error'); optEl?.focus(); return; }
+  if (!label) { showToast('Label field wajib diisi.', 'error'); labelEl.focus(); return; }
+  if (type === 'select' && !options) { showToast('Opsi dropdown wajib diisi (pisahkan dengan koma).', 'error'); optEl?.focus(); return; }
   const defs = [...getCustomFieldDefs(entity)];
   defs.push({ id: uid(), label, type, options: type === 'select' ? options : '', required: false, placeholder: '' });
   const all = { ...(state.settings.customFieldDefs || {}), [entity]: defs };
   await saveSetting('customFieldDefs', all);
   labelEl.value = ''; if (optEl) optEl.value = '';
   renderCustomFieldDefsUI(entity);
-  showToast('Custom field added.', 'success');
+  showToast('Field kustom ditambahkan.', 'success');
 }
 
 async function editCustomFieldDef(entity, index) {
   const defs = [...getCustomFieldDefs(entity)];
   const def = defs[index];
   if (!def) return;
-  const label = prompt('Field label:', def.label);
+  const label = prompt('Label field kustom:', def.label);
   if (label === null) return;
   const trimmed = label.trim();
   if (!trimmed) return;
   let options = def.options || '';
   if (def.type === 'select') {
-    const o = prompt('Dropdown options (comma separated):', options);
+    const o = prompt('Opsi dropdown (pisahkan dengan koma):', options);
     if (o === null) return;
     options = o.trim();
-    if (!options) { showToast('Dropdown options are required.', 'error'); return; }
+    if (!options) { showToast('Opsi dropdown wajib diisi.', 'error'); return; }
   }
-  const required = confirm(`Make "${trimmed}" required? (OK = required, Cancel = optional)`);
+  const required = confirm(`Jadikan "${trimmed}" wajib diisi? (OK = wajib, Batal = opsional)`);
   defs[index] = { ...def, label: trimmed, options, required };
   const all = { ...(state.settings.customFieldDefs || {}), [entity]: defs };
   await saveSetting('customFieldDefs', all);
@@ -5128,7 +5580,7 @@ async function deleteCustomFieldDef(entity, index) {
   const defs = [...getCustomFieldDefs(entity)];
   const def = defs[index];
   if (!def) return;
-  const ok = await confirmDialog({ title: 'Delete custom field', message: `Delete field "${def.label}"? Existing values will remain stored but will no longer be shown.`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus field kustom', message: `Hapus field "${def.label}"? Nilai lama tetap tersimpan tetapi tidak ditampilkan lagi.`, okText: 'Hapus', danger: true });
   if (!ok) return;
   defs.splice(index, 1);
   const all = { ...(state.settings.customFieldDefs || {}), [entity]: defs };
@@ -5199,11 +5651,12 @@ const I18N = {
     'Save preferences': 'Simpan preferensi',
     'Save profile': 'Simpan profil',
     'Search tasks, projects, people...': 'Cari tugas, proyek, orang...',
+    'New project': 'Proyek baru',
   },
 };
 
 function t(text) {
-  const lang = state.settings.language || 'en';
+  const lang = currentLang();
   if (lang === 'en' || !I18N[lang]) return text;
   return I18N[lang][text] || text;
 }
@@ -5224,7 +5677,7 @@ const NAV_LABELS = {
 };
 
 function applyLanguage() {
-  const lang = state.settings.language || 'en';
+  const lang = currentLang();
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
@@ -5258,7 +5711,7 @@ function applySettingsToUI() {
   document.getElementById('settingTheme').value = state.settings.theme || 'light';
   document.getElementById('settingDefaultPriority').value = state.settings.defaultPriority || 'Medium';
   document.getElementById('settingDateFormat').value = state.settings.dateFormat || 'DD MMM YYYY';
-  document.getElementById('settingLanguage').value = state.settings.language || 'en';
+  document.getElementById('settingLanguage').value = currentLang();
   const selectedH = getSelectedHolidayCountries();
   const hid = document.getElementById('settingHolidayID');
   const hjp = document.getElementById('settingHolidayJP');
@@ -5276,6 +5729,7 @@ function applySettingsToUI() {
   renderOptionList('followupStatuses');
   updateLastBackupInfo();
   renderWorkflowTemplateList();
+  renderWorkflowApplyPicker();
   applyLanguage();
 }
 
@@ -5309,14 +5763,59 @@ function renderWorkflowTemplateList() {
           ${step.hint ? `<div class="wf-admin-hint">${escapeHTML(step.hint)}</div>` : ''}
         </div>
         <div class="wf-admin-actions">
-          <button class="row-action-btn" data-wf-up="${idx}" title="Move up" ${idx === 0 ? 'disabled' : ''}>↑</button>
-          <button class="row-action-btn" data-wf-down="${idx}" title="Move down" ${idx === template.length - 1 ? 'disabled' : ''}>↓</button>
-          <button class="row-action-btn" data-wf-edit="${idx}" title="Edit">✎</button>
-          <button class="row-action-btn danger" data-wf-delete="${idx}" title="Delete">×</button>
+          <select class="input input-select wf-admin-stage-select" data-wf-move-stage="${idx}" title="Pindah tahap" aria-label="Pindah tahap ${escapeAttr(step.label)}">
+            ${WORKFLOW_STAGES.map((st) => `<option value="${escapeAttr(st)}" ${step.stage === st ? 'selected' : ''}>${escapeHTML(st)}</option>`).join('')}
+          </select>
+          <button class="row-action-btn" data-wf-up="${idx}" title="Naik" aria-label="Naik" ${idx === 0 ? 'disabled' : ''}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 15 6-6 6 6"/></svg></button>
+          <button class="row-action-btn" data-wf-down="${idx}" title="Turun" aria-label="Turun" ${idx === template.length - 1 ? 'disabled' : ''}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button class="row-action-btn" data-wf-edit="${idx}" title="Edit" aria-label="Edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg></button>
+          <button class="row-action-btn danger" data-wf-delete="${idx}" title="Hapus" aria-label="Hapus"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg></button>
         </div>
       </div>`;
   });
   el.innerHTML = html;
+  renderWorkflowApplyPicker();
+}
+
+function renderWorkflowApplyPicker() {
+  const sel = document.getElementById('wfApplyProject');
+  if (!sel) return;
+  const current = sel.value;
+  const projects = state.projects.filter((p) => p.status !== 'Completed' && p.status !== 'Cancelled');
+  if (!projects.length) {
+    sel.innerHTML = '<option value="">Belum ada project aktif</option>';
+    sel.disabled = true;
+    const btn = document.getElementById('btnApplyWorkflowTemplate');
+    if (btn) btn.disabled = true;
+    return;
+  }
+  sel.disabled = false;
+  const btn = document.getElementById('btnApplyWorkflowTemplate');
+  if (btn) btn.disabled = false;
+  sel.innerHTML = `<option value="">Pilih project aktif…</option>${projects.map((p) => `<option value="${escapeAttr(p.id)}">${escapeHTML(p.name)}${p.workflow && p.workflow.length ? '' : ' (belum ada alur)'}</option>`).join('')}`;
+  if (current && projects.some((p) => p.id === current)) sel.value = current;
+}
+
+async function moveWorkflowStepToStage(index, targetStage) {
+  const template = getProjectWorkflowTemplate();
+  if (!Number.isInteger(index) || index < 0 || index >= template.length) return;
+  if (!WORKFLOW_STAGES.includes(targetStage)) return;
+  if (template[index].stage === targetStage) return;
+  const [item] = template.splice(index, 1);
+  item.stage = targetStage;
+  let insertAt = template.length;
+  for (let i = template.length - 1; i >= 0; i -= 1) {
+    if (template[i].stage === targetStage) { insertAt = i + 1; break; }
+  }
+  if (!template.some((s) => s.stage === targetStage)) {
+    // place after the last step of the previous stage if possible
+    insertAt = template.findIndex((s) => WORKFLOW_STAGES.indexOf(s.stage) > WORKFLOW_STAGES.indexOf(targetStage));
+    if (insertAt < 0) insertAt = template.length;
+  }
+  template.splice(insertAt, 0, item);
+  await saveSetting('projectWorkflowTemplate', template);
+  renderWorkflowTemplateList();
+  showToast(`Langkah dipindah ke tahap ${targetStage}.`, 'success');
 }
 
 function openWorkflowStepModal(index = null) {
@@ -5433,7 +5932,7 @@ async function saveProfile() {
   await saveSetting('profileName', name);
   await logActivity('system', 'settings', 'updated', 'Updated profile settings');
   renderDashboard();
-  showToast('Profile saved.', 'success');
+  showToast('Profil disimpan.', 'success');
 }
 
 async function savePreferences() {
@@ -5456,36 +5955,36 @@ async function savePreferences() {
   // fetch selected countries' holidays for the current calendar year (cached locally for offline use)
   if (holidayCountries.length) {
     try { await ensureHolidaysForYear(state.calendar.year); if (state.calendar.month===0) await ensureHolidaysForYear(state.calendar.year-1); if (state.calendar.month===11) await ensureHolidaysForYear(state.calendar.year+1); renderCalendar(); }
-    catch (e) { console.warn('Holiday sync failed', e); showToast('Could not sync holidays (check connection). Cached holidays will be used if available.', 'warning'); }
+    catch (e) { console.warn('Holiday sync failed', e); showToast('Gagal sinkron hari libur (periksa koneksi). Hari libur tersimpan akan dipakai jika ada.', 'warning'); }
   } else {
     renderCalendar();
   }
-  showToast('Preferences saved.', 'success');
+  showToast('Preferensi disimpan.', 'success');
 }
 
 function updateNotifStatusUI() {
   const el = document.getElementById('notifPermissionStatus');
   if (!('Notification' in window)) {
-    el.textContent = 'Browser notifications are not supported in this browser.';
+    el.textContent = 'Browser ini tidak mendukung notifikasi.';
     return;
   }
   const perm = Notification.permission;
-  if (perm === 'granted') el.textContent = 'Notifications are enabled.';
-  else if (perm === 'denied') el.textContent = 'Notifications are blocked in browser settings.';
-  else el.textContent = 'Permission not granted yet.';
+  if (perm === 'granted') el.textContent = 'Notifikasi aktif.';
+  else if (perm === 'denied') el.textContent = 'Notifikasi diblokir di pengaturan browser.';
+  else el.textContent = 'Izin belum diberikan.';
 }
 
 async function requestNotificationPermission() {
-  if (!('Notification' in window)) { showToast('Notifications are not supported in this browser.', 'error'); return; }
+  if (!('Notification' in window)) { showToast('Browser ini tidak mendukung notifikasi.', 'error'); return; }
   const perm = await Notification.requestPermission();
   updateNotifStatusUI();
   if (perm === 'granted') {
-    showToast('Notifications enabled.', 'success');
-    new Notification('WorkTrack notifications enabled', { body: 'You will receive reminders while WorkTrack is open.' });
+    showToast('Notifikasi diaktifkan.', 'success');
+    new Notification('Notifikasi WorkTrack aktif', { body: 'Anda akan menerima pengingat selama WorkTrack terbuka.' });
   } else if (perm === 'denied') {
-    showToast('Notification permission was blocked.', 'warning');
+    showToast('Izin notifikasi diblokir.', 'warning');
   } else {
-    showToast('Notification permission was not granted.', 'warning');
+    showToast('Izin notifikasi tidak diberikan.', 'warning');
   }
 }
 
@@ -5493,11 +5992,13 @@ function handleNotificationBell() {
   const overdue = activeTasks().filter((t) => t.dueDate && isOverdue(t.dueDate)).length;
   const dueToday = activeTasks().filter((t) => isToday(t.dueDate)).length;
   const fu = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate))).length;
+  const wf = getWorkflowDateItems().filter((it) => isToday(it.date) || isOverdue(it.date)).length;
   const parts = [];
   if (overdue) parts.push(`${overdue} overdue task(s)`);
   if (dueToday) parts.push(`${dueToday} due today`);
   if (fu) parts.push(`${fu} follow-up(s) due`);
-  if (!parts.length) showToast('No urgent reminders right now.', 'success');
+  if (wf) parts.push(`${wf} jadwal project`);
+  if (!parts.length) showToast('Tidak ada pengingat mendesak saat ini.', 'success');
   else showToast(parts.join(' · '), 'warning');
   updateNotifStatusUI();
   // also prompt permission if default
@@ -5534,25 +6035,25 @@ async function addCategory() {
   const nameEl = document.getElementById('newCategoryName');
   const colorEl = document.getElementById('newCategoryColor');
   const name = nameEl.value.trim();
-  if (!name) { showToast('Category name is required.', 'error'); nameEl.focus(); return; }
-  if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) { showToast('Category already exists.', 'warning'); return; }
+  if (!name) { showToast('Nama kategori wajib diisi.', 'error'); nameEl.focus(); return; }
+  if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) { showToast('Kategori sudah ada.', 'warning'); return; }
   const cat = { id: uid(), name, color: colorEl.value || '#3b82f6' };
   await dbPut('categories', cat);
   state.categories.push(cat);
   nameEl.value = '';
   renderCategoryList();
   refreshSelectOptions();
-  showToast('Category added.', 'success');
+  showToast('Kategori ditambahkan.', 'success');
 }
 
 async function editCategory(id) {
   const cat = state.categories.find((c) => c.id === id);
   if (!cat) return;
-  const name = prompt('Category name:', cat.name);
+  const name = prompt('Nama kategori:', cat.name);
   if (name === null) return;
   const trimmed = name.trim();
   if (!trimmed) return;
-  const color = prompt('Color (hex):', cat.color || '#3b82f6');
+  const color = prompt('Warna (hex):', cat.color || '#3b82f6');
   cat.name = trimmed;
   if (color) cat.color = color.trim();
   await dbPut('categories', cat);
@@ -5566,7 +6067,7 @@ async function deleteCategory(id) {
   const cat = state.categories.find((c) => c.id === id);
   if (!cat) return;
   const used = state.tasks.filter((t) => t.categoryId === id).length;
-  const ok = await confirmDialog({ title: 'Delete category', message: `Delete category "${cat.name}"?${used ? ` ${used} task(s) will keep their data but lose this category.` : ''}`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus kategori', message: `Hapus kategori "${cat.name}"?${used ? ` ${used} task tetap tersimpan tetapi kehilangan kategori ini.` : ''}`, okText: 'Hapus', danger: true });
   if (!ok) return;
   for (const t of state.tasks.filter((t) => t.categoryId === id)) { t.categoryId = ''; await dbPut('tasks', t); }
   await dbDelete('categories', id);
@@ -5574,7 +6075,7 @@ async function deleteCategory(id) {
   renderCategoryList();
   refreshSelectOptions();
   renderAll();
-  showToast('Category deleted.', 'success');
+  showToast('Kategori dihapus.', 'success');
 }
 
 /* Stages */
@@ -5608,19 +6109,19 @@ async function persistStages(stages) {
 async function addStage() {
   const input = document.getElementById('newStageName');
   const name = input.value.trim();
-  if (!name) { showToast('Stage name is required.', 'error'); return; }
+  if (!name) { showToast('Nama tahap wajib diisi.', 'error'); return; }
   const stages = getStages();
-  if (stages.some((s) => s.toLowerCase() === name.toLowerCase())) { showToast('Stage already exists.', 'warning'); return; }
+  if (stages.some((s) => s.toLowerCase() === name.toLowerCase())) { showToast('Tahap sudah ada.', 'warning'); return; }
   stages.push(name);
   input.value = '';
   await persistStages(stages);
-  showToast('Stage added.', 'success');
+  showToast('Tahap ditambahkan.', 'success');
 }
 
 async function editStage(index) {
   const stages = getStages();
   if (!stages[index]) return;
-  const name = prompt('Edit stage name:', stages[index]);
+  const name = prompt('Edit nama tahap:', stages[index]);
   if (name === null) return;
   const trimmed = name.trim();
   if (!trimmed) return;
@@ -5641,11 +6142,11 @@ async function deleteStage(index) {
   if (!stages[index]) return;
   const name = stages[index];
   const used = state.students.filter((s) => s.currentStage === name).length;
-  const ok = await confirmDialog({ title: 'Delete stage', message: `Delete stage "${name}"?${used ? ` ${used} student(s) currently use this stage.` : ''}`, okText: 'Delete', danger: true });
+  const ok = await confirmDialog({ title: 'Hapus tahap', message: `Hapus tahap "${name}"?${used ? ` ${used} siswa masih memakai tahap ini.` : ''}`, okText: 'Hapus', danger: true });
   if (!ok) return;
   stages.splice(index, 1);
   await persistStages(stages);
-  showToast('Stage deleted.', 'success');
+  showToast('Tahap dihapus.', 'success');
 }
 
 async function moveStage(index, dir) {
@@ -5662,7 +6163,42 @@ async function moveStage(index, dir) {
 function updateLastBackupInfo() {
   const el = document.getElementById('lastBackupInfo');
   const v = state.settings.lastBackupAt;
-  el.textContent = v ? `Last backup: ${fmtDateTime(v)}` : 'No backup created yet.';
+  el.textContent = v ? `Backup terakhir: ${fmtDateTime(v)}` : 'Belum ada backup.';
+  updateBackupReminder();
+}
+
+function backupIsStale() {
+  const v = state.settings.lastBackupAt;
+  if (!v) return true;
+  const t = new Date(v).getTime();
+  if (Number.isNaN(t)) return true;
+  return (Date.now() - t) > 14 * 24 * 60 * 60 * 1000;
+}
+
+function updateBackupReminder() {
+  const banner = document.getElementById('backupReminder');
+  if (!banner) return;
+  const stale = backupIsStale();
+  banner.hidden = !stale;
+  if (!stale) return;
+  const text = document.getElementById('backupReminderText');
+  if (text) {
+    const v = state.settings.lastBackupAt;
+    text.textContent = v
+      ? `Backup terakhir ${fmtDate(String(v).slice(0, 10))}. Buat backup JSON lagi agar data tetap aman.`
+      : 'Buat backup JSON agar data WorkTrack tetap aman jika data browser terhapus.';
+  }
+}
+
+async function requestPersistentStorage() {
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === 'function') {
+      const already = typeof navigator.storage.persisted === 'function' ? await navigator.storage.persisted() : false;
+      if (!already) await navigator.storage.persist();
+    }
+  } catch (err) {
+    console.warn('Persistent storage request failed', err);
+  }
 }
 
 async function exportJSON() {
@@ -5680,7 +6216,7 @@ async function exportJSON() {
   await saveSetting('lastBackupAt', nowISO());
   updateLastBackupInfo();
   await logActivity('system', 'backup', 'exported', 'Exported JSON backup');
-  showToast('Backup exported.', 'success');
+  showToast('Backup JSON berhasil diunduh.', 'success');
 }
 
 async function exportCSV() {
@@ -5696,7 +6232,7 @@ async function exportCSV() {
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   downloadBlob(blob, `worktrack-tasks-${todayISO()}.csv`);
   await logActivity('system', 'backup', 'exported', 'Exported tasks CSV');
-  showToast('Tasks CSV exported.', 'success');
+  showToast('CSV tugas berhasil diunduh.', 'success');
 }
 
 async function handleImportFile(e) {
@@ -5709,14 +6245,14 @@ async function handleImportFile(e) {
     const counts = Object.entries(backup.data).map(([k, v]) => `${k}: ${Array.isArray(v) ? v.length : 0}`).filter((x) => !x.endsWith(': 0'));
     document.getElementById('restoreInfo').innerHTML = `
       <div><strong>File:</strong> ${escapeHTML(file.name)}</div>
-      <div><strong>Exported:</strong> ${escapeHTML(backup.exportedAt ? fmtDateTime(backup.exportedAt) : 'Unknown')}</div>
-      <div><strong>App version:</strong> ${escapeHTML(backup.version || 'Unknown')}</div>
-      <div><strong>Contains:</strong> ${escapeHTML(counts.join(', ') || 'No records')}</div>`;
+      <div><strong>Diekspor:</strong> ${escapeHTML(backup.exportedAt ? fmtDateTime(backup.exportedAt) : 'Tidak diketahui')}</div>
+      <div><strong>Versi aplikasi:</strong> ${escapeHTML(backup.version || 'Tidak diketahui')}</div>
+      <div><strong>Berisi:</strong> ${escapeHTML(counts.join(', ') || 'Tidak ada data')}</div>`;
     state.pendingRestore = backup;
     openModal('restoreModal');
   } catch (err) {
     console.error(err);
-    showToast('Invalid backup file. Please select a valid WorkTrack JSON backup.', 'error');
+    showToast('File backup tidak valid. Pilih file backup JSON WorkTrack yang benar.', 'error');
     document.getElementById('importFileInput').value = '';
   }
 }
@@ -5751,11 +6287,11 @@ async function confirmRestore() {
   const mode = document.querySelector('input[name="restoreMode"]:checked')?.value || 'merge';
   const backup = state.pendingRestore;
   const ok = await confirmDialog({
-    title: mode === 'replace' ? 'Replace all data?' : 'Merge backup?',
+    title: mode === 'replace' ? 'Ganti semua data?' : 'Gabungkan backup?',
     message: mode === 'replace'
-      ? 'This will erase your current local data and replace it with the backup. This cannot be undone.'
-      : 'This will merge backup records into your current data. Existing records with the same ID will be updated.',
-    okText: mode === 'replace' ? 'Replace data' : 'Merge data',
+      ? 'Semua data lokal akan dihapus dan diganti dengan isi backup. Tidak dapat dibatalkan.'
+      : 'Data backup akan digabungkan ke data saat ini. Data dengan ID yang sama akan diperbarui.',
+    okText: mode === 'replace' ? 'Ganti data' : 'Gabungkan',
     danger: mode === 'replace',
   });
   if (!ok) return;
@@ -5775,10 +6311,10 @@ async function confirmRestore() {
     renderAll();
     applyTheme();
     applySettingsToUI();
-    showToast('Backup restored successfully.', 'success');
+    showToast('Backup berhasil dipulihkan.', 'success');
   } catch (err) {
     console.error(err);
-    showToast('Restore failed. Your existing data was not fully replaced.', 'error');
+    showToast('Pemulihan gagal. Data lama mungkin belum sepenuhnya diganti.', 'error');
   }
 }
 /* ------------------------------------------------------------------ */
@@ -5789,7 +6325,8 @@ function updateNotificationDot() {
   const hasOverdue = activeTasks().some((t) => t.dueDate && isOverdue(t.dueDate));
   const hasDueToday = activeTasks().some((t) => isToday(t.dueDate));
   const hasFollowup = state.followups.some((f) => f.status !== 'Completed' && f.status !== 'Cancelled' && f.nextFollowUpDate && (isToday(f.nextFollowUpDate) || isOverdue(f.nextFollowUpDate)));
-  dot.classList.toggle('show', hasOverdue || hasDueToday || hasFollowup);
+  const hasWorkflow = getWorkflowDateItems().some((it) => isToday(it.date) || isOverdue(it.date));
+  dot.classList.toggle('show', hasOverdue || hasDueToday || hasFollowup || hasWorkflow);
 }
 
 async function runReminderCheck(source) {
@@ -5810,7 +6347,7 @@ async function runReminderCheck(source) {
       if (when.getTime() <= nowMs) {
         candidates.push({
           key: `task:${t.id}:${t.reminderDate}`,
-          title: 'Task reminder',
+          title: 'Pengingat task',
           body: t.title,
           tag: `task-${t.id}`,
           at: when.getTime(),
@@ -5829,7 +6366,7 @@ async function runReminderCheck(source) {
         const keyDate = isOverdue(f.nextFollowUpDate) ? todayISO() : f.nextFollowUpDate;
         candidates.push({
           key: `followup:${f.id}:${keyDate}`,
-          title: 'Follow-up reminder',
+          title: 'Pengingat follow-up',
           body: `${f.title}${f.companyName ? ' — ' + f.companyName : ''}`,
           tag: `followup-${f.id}-${keyDate}`,
           at: due.getTime(),
@@ -5845,10 +6382,27 @@ async function runReminderCheck(source) {
       if (when.getTime() <= nowMs) {
         candidates.push({
           key: `event:${ev.id}:${ev.reminderDate}`,
-          title: 'Event reminder',
+          title: 'Pengingat event',
           body: ev.title,
           tag: `event-${ev.id}`,
           at: when.getTime(),
+        });
+      }
+    }
+  }
+  if (state.settings.notifTasks !== false) {
+    for (const it of getWorkflowDateItems()) {
+      const due = parseDateInput(it.date);
+      if (!due) continue;
+      due.setHours(9, 0, 0, 0);
+      if (due.getTime() <= nowMs) {
+        const keyDate = isOverdue(it.date) ? todayISO() : it.date;
+        candidates.push({
+          key: `workflow:${it.projectId}:${it.stepId || it.extraType}:${keyDate}`,
+          title: 'Pengingat jadwal project',
+          body: `${it.label} — ${it.projectName}`,
+          tag: `wf-${it.projectId}-${it.extraType}`,
+          at: due.getTime(),
         });
       }
     }
@@ -5980,7 +6534,7 @@ async function saveReview() {
   await logActivity('system', record.id, 'review', `Saved ${type === 'morning' ? 'morning' : 'end of day'} review`, date);
   await loadAll();
   closeModal('reviewModal');
-  showToast('Review saved.', 'success');
+  showToast('Review disimpan.', 'success');
 }
 /* ------------------------------------------------------------------ */
 /* Service worker / PWA                                               */

@@ -84,14 +84,19 @@ export function isWithinNextDays(dateStr, days, referenceDate = new Date()) {
 
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const MONTHS_LONG = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MONTHS_SHORT_ID = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const MONTHS_LONG_ID = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
 
-export function formatDate(dateStr, format = 'DD MMM YYYY') {
+function shortMonths(lang) { return lang === 'id' ? MONTHS_SHORT_ID : MONTHS_SHORT; }
+function longMonths(lang) { return lang === 'id' ? MONTHS_LONG_ID : MONTHS_LONG; }
+
+export function formatDate(dateStr, format = 'DD MMM YYYY', lang = 'en') {
   const d = parseDateInput(dateStr);
   if (!d) return '';
   const dd = String(d.getDate()).padStart(2, '0');
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const yyyy = d.getFullYear();
-  const mon = MONTHS_SHORT[d.getMonth()];
+  const mon = shortMonths(lang)[d.getMonth()];
   switch (format) {
     case 'YYYY-MM-DD': return `${yyyy}-${mm}-${dd}`;
     case 'DD/MM/YYYY': return `${dd}/${mm}/${yyyy}`;
@@ -101,36 +106,37 @@ export function formatDate(dateStr, format = 'DD MMM YYYY') {
   }
 }
 
-export function formatDateLong(dateStr) {
+export function formatDateLong(dateStr, lang = 'en') {
   const d = parseDateInput(dateStr);
   if (!d) return '';
-  return `${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()}`;
+  return `${d.getDate()} ${longMonths(lang)[d.getMonth()]} ${d.getFullYear()}`;
 }
 
-export function formatDateTime(isoStr, format = 'DD MMM YYYY') {
+export function formatDateTime(isoStr, format = 'DD MMM YYYY', lang = 'en') {
   if (!isoStr) return '';
   const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return formatDate(isoStr, format);
-  const datePart = formatDate(toISODate(d), format);
+  if (Number.isNaN(d.getTime())) return formatDate(isoStr, format, lang);
+  const datePart = formatDate(toISODate(d), format, lang);
   const hh = String(d.getHours()).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${datePart}, ${hh}:${mi}`;
 }
 
-export function relativeDueLabel(dateStr) {
+export function relativeDueLabel(dateStr, lang = 'en') {
   const d = parseDateInput(dateStr);
   if (!d) return '';
   const diff = diffDays(d, new Date());
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
-  if (diff < -1) return `${Math.abs(diff)} days overdue`;
-  if (diff <= 7) return `In ${diff} days`;
-  return formatDate(dateStr);
+  const id = lang === 'id';
+  if (diff === 0) return id ? 'Hari ini' : 'Today';
+  if (diff === 1) return id ? 'Besok' : 'Tomorrow';
+  if (diff === -1) return id ? 'Kemarin' : 'Yesterday';
+  if (diff < -1) return id ? `${Math.abs(diff)} hari terlambat` : `${Math.abs(diff)} days overdue`;
+  if (diff <= 7) return id ? `Dalam ${diff} hari` : `In ${diff} days`;
+  return formatDate(dateStr, undefined, lang);
 }
 
-export function monthLabel(year, monthIndex) {
-  return `${MONTHS_LONG[monthIndex]} ${year}`;
+export function monthLabel(year, monthIndex, lang = 'en') {
+  return `${longMonths(lang)[monthIndex]} ${year}`;
 }
 
 export function getMonthMatrix(year, monthIndex) {
@@ -224,20 +230,21 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
-export function timeAgo(isoStr) {
+export function timeAgo(isoStr, lang = 'en') {
   if (!isoStr) return '';
   const d = new Date(isoStr);
   if (Number.isNaN(d.getTime())) return '';
   const diffMs = Date.now() - d.getTime();
   const sec = Math.floor(diffMs / 1000);
-  if (sec < 60) return 'Just now';
+  const id = lang === 'id';
+  if (sec < 60) return id ? 'Baru saja' : 'Just now';
   const min = Math.floor(sec / 60);
-  if (min < 60) return `${min}m ago`;
+  if (min < 60) return id ? `${min} mnt lalu` : `${min}m ago`;
   const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
+  if (hr < 24) return id ? `${hr} jam lalu` : `${hr}h ago`;
   const day = Math.floor(hr / 24);
-  if (day < 7) return `${day}d ago`;
-  return formatDate(toISODate(d));
+  if (day < 7) return id ? `${day} hari lalu` : `${day}d ago`;
+  return formatDate(toISODate(d), undefined, lang);
 }
 
 export function sortBy(arr, key, dir = 'asc') {
