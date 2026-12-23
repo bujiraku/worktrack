@@ -51,10 +51,6 @@
           <span class="nav-label" data-i18n="Follow-ups">Follow-ups</span>
           <span class="nav-badge" id="badgeFollowups"></span>
         </button>
-        <button class="nav-item" data-page="documents">
-          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"/><path d="M14 2v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
-          <span class="nav-label" data-i18n="Documents">Documents</span>
-        </button>
         <button class="nav-item" data-page="students">
           <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-1a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
           <span class="nav-label" data-i18n="Students">Students</span>
@@ -65,6 +61,10 @@
         </button>
         <div class="nav-divider"></div>
         <div class="nav-group-label">Lainnya</div>
+        <button class="nav-item" data-page="documents">
+          <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"/><path d="M14 2v5h5"/><path d="M9 13h6M9 17h4"/></svg></span>
+          <span class="nav-label" data-i18n="Documents">Documents</span>
+        </button>
         <button class="nav-item" data-page="activity">
           <span class="nav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h3l2 7 4-14 2 7h5"/></svg></span>
           <span class="nav-label" data-i18n="Activity Log">Activity Log</span>
@@ -81,14 +81,14 @@
 
       <div class="sidebar-footer">
         <button class="review-btn" id="btnMorningReview">
-          <span class="review-btn-icon">☀️</span>
+          <span class="review-btn-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg></span>
           <span>
             <span class="review-btn-title" data-i18n="Morning review">Morning review</span>
             <span class="review-btn-sub" data-i18n="Plan your day">Plan your day</span>
           </span>
         </button>
         <button class="review-btn" id="btnEodReview">
-          <span class="review-btn-icon">🌙</span>
+          <span class="review-btn-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></span>
           <span>
             <span class="review-btn-title" data-i18n="End of day">End of day</span>
             <span class="review-btn-sub" data-i18n="End of day sub">Wrap up &amp; reflect</span>
@@ -117,14 +117,14 @@
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             </span>
             <input type="search" id="globalSearchInput" class="global-search-input" placeholder="Search tasks, projects, people..." data-i18n="Search tasks, projects, people..." data-i18n-placeholder aria-label="Global search" autocomplete="off">
-            <kbd class="search-kbd" id="searchKbd">/</kbd>
+            <kbd class="search-kbd" id="searchKbd" title="Ctrl/Cmd + K">⌘K</kbd>
             <div class="global-search-results" id="globalSearchResults" role="region" aria-label="Search results" hidden></div>
           </div>
           <button class="icon-btn notification-btn" id="notificationBtn" aria-label="Notifications" title="Notifications">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a6 6 0 0 0-6 6v3.5l-1.5 2.5h15L18 12.5V9a6 6 0 0 0-6-6Z"/><path d="M9 17a3 3 0 0 0 6 0"/></svg>
             <span class="notification-dot" id="notificationDot"></span>
           </button>
-          <button class="btn-primary topbar-add-btn" id="btnQuickAddTop" title="Buat project baru">
+          <button class="btn-secondary topbar-add-btn" id="btnQuickAddTop" title="Buat project baru">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
             <span data-i18n="New project">Proyek baru</span>
           </button>
@@ -159,6 +159,17 @@
               <button class="btn-secondary btn-sm" id="btnBackupNow">Backup sekarang</button>
               <button class="btn-ghost btn-sm" id="btnBackupReminderSettings" data-goto="settings">Pengaturan</button>
             </div>
+          </div>
+
+          <div class="panel checklist-panel" id="firstRunChecklist" hidden>
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Panduan awal WorkTrack</h2>
+                <p class="panel-subtitle">Selesaikan langkah berikut agar workspace siap dipakai</p>
+              </div>
+              <button class="btn-ghost btn-sm" id="btnDismissChecklist">Sembunyikan</button>
+            </div>
+            <div class="panel-body" id="firstRunChecklistBody"></div>
           </div>
 
           <div class="panel dash-agenda-panel">
@@ -238,74 +249,6 @@
             </div>
           </div>
 
-          <div class="dashboard-grid">
-            <div class="panel panel-today">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title" data-i18n="Today's focus">Fokus hari ini</h2>
-                  <p class="panel-subtitle">Yang perlu perhatian Anda hari ini</p>
-                </div>
-                <button class="btn-ghost btn-sm" data-goto="tasks" data-filter="today">Lihat semua</button>
-              </div>
-              <div class="panel-body" id="dashTodayList">
-                <div class="empty-state small"><p>Tidak ada yang jatuh tempo hari ini. Semua beres.</p></div>
-              </div>
-            </div>
-
-            <div class="panel panel-overdue">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title" data-i18n="Overdue">Terlambat</h2>
-                  <p class="panel-subtitle">Sudah lewat tenggat dan masih terbuka</p>
-                </div>
-                <span class="pill pill-red" id="dashOverdueCount">0</span>
-              </div>
-              <div class="panel-body" id="dashOverdueList">
-                <div class="empty-state small"><p>Tidak ada task terlambat. Kerja bagus.</p></div>
-              </div>
-            </div>
-
-            <div class="panel panel-duefollowups">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title" data-i18n="Follow-ups due">Tindak lanjut jatuh tempo</h2>
-                  <p class="panel-subtitle">Orang dan perusahaan yang perlu ditindaklanjuti</p>
-                </div>
-                <button class="btn-ghost btn-sm" data-goto="followups">Lihat semua</button>
-              </div>
-              <div class="panel-body" id="dashFollowupList">
-                <div class="empty-state small"><p>Tidak ada follow-up jatuh tempo. Semua aman.</p></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="dashboard-secondary">
-            <div class="panel panel-waiting">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title" data-i18n="Waiting for">Menunggu</h2>
-                  <p class="panel-subtitle">Task yang menunggu pihak lain</p>
-                </div>
-                <button class="btn-ghost btn-sm" data-goto="tasks" data-filter="waiting">Lihat semua</button>
-              </div>
-              <div class="panel-body" id="dashWaitingList">
-                <div class="empty-state small"><p>Tidak ada yang menunggu pihak lain.</p></div>
-              </div>
-            </div>
-
-            <div class="panel panel-activity">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title" data-i18n="Recent activity">Aktivitas terbaru</h2>
-                  <p class="panel-subtitle">Pembaruan terakhir di seluruh ruang kerja</p>
-                </div>
-                <button class="btn-ghost btn-sm" data-goto="activity">Lihat semua</button>
-              </div>
-              <div class="panel-body" id="dashActivityList">
-                <div class="empty-state small"><p>Aktivitas akan muncul di sini saat Anda bekerja.</p></div>
-              </div>
-            </div>
-          </div>
         </section>
         <!-- INBOX -->
         <section class="page" id="page-inbox">
@@ -337,7 +280,7 @@
             </div>
             <div class="panel-body" id="inboxList">
               <div class="empty-state">
-                <div class="empty-icon">📥</div>
+                <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 5h16v11H8l-4 4V5Z"/><path d="M8 9h8M8 12h5"/></svg></div>
                 <h3>Inbox is empty</h3>
                 <p>Klik "Add to inbox" untuk menambah tugas.</p>
               </div>
@@ -442,7 +385,7 @@
               </div>
               <div class="task-list" id="taskList">
                 <div class="empty-state">
-                  <div class="empty-icon">✅</div>
+                  <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
                   <h3>No tasks yet</h3>
                   <p>Create a task to start tracking your work.</p>
                   <button class="btn-primary" id="btnEmptyNewTask">Create a task</button>
@@ -491,6 +434,14 @@
                 <span class="kanban-count" id="kanbanCountDone">0</span>
               </div>
               <div class="kanban-cards" id="kanbanDone"></div>
+            </div>
+            <div class="kanban-column" data-status="Cancelled">
+              <div class="kanban-column-header">
+                <span class="kanban-dot" style="--dot:#94a3b8"></span>
+                <h3 class="kanban-title">Cancelled</h3>
+                <span class="kanban-count" id="kanbanCountCancelled">0</span>
+              </div>
+              <div class="kanban-cards" id="kanbanCancelled"></div>
             </div>
           </div>
         </section>
@@ -544,7 +495,7 @@
           <div class="panel">
             <div class="panel-body no-padding" id="followupList">
               <div class="empty-state">
-                <div class="empty-icon">🔁</div>
+                <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M17 2v6l-5 4 5 4v6"/><path d="M7 22v-6l5-4-5-4V2"/></svg></div>
                 <h3>No follow-ups yet</h3>
                 <p>Track conversations with companies and partners so nothing is forgotten.</p>
               </div>
@@ -605,6 +556,16 @@
                 <option value="Penerbangan">Penerbangan</option>
                 <option value="selesai">Selesai</option>
                 <option value="belum_alur">Belum ada alur</option>
+              </select>
+            </div>
+            <div class="filters-right">
+              <select id="projectSort" class="input input-select" aria-label="Urutkan project">
+                <option value="priority">Urutkan: Prioritas</option>
+                <option value="toDate">Urutkan: Tanggal TO terdekat</option>
+                <option value="dueDate">Urutkan: Deadline terdekat</option>
+                <option value="progress">Urutkan: Progress tertinggi</option>
+                <option value="updatedAt">Urutkan: Terakhir diubah</option>
+                <option value="name">Urutkan: Nama A–Z</option>
               </select>
             </div>
           </div>
@@ -819,7 +780,7 @@
             </div>
             <div class="panel-body no-padding" id="recurringList">
               <div class="empty-state">
-                <div class="empty-icon">🔄</div>
+                <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M17 2v6l-5 4 5 4v6"/><path d="M7 22v-6l5-4-5-4V2"/></svg></div>
                 <h3>No recurring tasks</h3>
                 <p>Create a recurring template for work you do regularly.</p>
               </div>
@@ -855,7 +816,7 @@
           <div class="panel">
             <div class="panel-body" id="activityList">
               <div class="empty-state">
-                <div class="empty-icon">📜</div>
+                <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg></div>
                 <h3>No activity yet</h3>
                 <p>Your actions will be recorded here.</p>
               </div>
@@ -881,7 +842,7 @@
           <div class="panel">
             <div class="panel-body no-padding" id="archiveList">
               <div class="empty-state">
-                <div class="empty-icon">🗄️</div>
+                <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg></div>
                 <h3>Archive is empty</h3>
                 <p>Archived tasks will appear here.</p>
               </div>
@@ -896,8 +857,14 @@
             </div>
           </div>
 
+          <div class="settings-tabs" role="tablist" aria-label="Bagian pengaturan" id="settingsTabs">
+            <button type="button" class="settings-tab active" data-settings-tab="general" role="tab" aria-selected="true" data-i18n="General">Umum</button>
+            <button type="button" class="settings-tab" data-settings-tab="data" role="tab" aria-selected="false" data-i18n="Data &amp; lists">Data &amp; daftar</button>
+            <button type="button" class="settings-tab" data-settings-tab="project" role="tab" aria-selected="false" data-i18n="Project">Project</button>
+            <button type="button" class="settings-tab" data-settings-tab="backup" role="tab" aria-selected="false" data-i18n="Backup &amp; about">Backup &amp; tentang</button>
+          </div>
           <div class="settings-layout">
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="general">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Profile">Profile</h2>
@@ -917,7 +884,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="general">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Appearance &amp; preferences">Appearance &amp; preferences</h2>
@@ -969,7 +936,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="general">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Notifications">Notifications</h2>
@@ -1009,7 +976,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="data">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Categories">Categories</h2>
@@ -1026,7 +993,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="data">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Document types">Document types</h2>
@@ -1042,7 +1009,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="data">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Document statuses">Document statuses</h2>
@@ -1058,7 +1025,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="data">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Follow-up types">Follow-up types</h2>
@@ -1074,7 +1041,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="data">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Follow-up statuses">Follow-up statuses</h2>
@@ -1090,7 +1057,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="data">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Student stages">Student stages</h2>
@@ -1107,7 +1074,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel" style="grid-column: 1 / -1;">
+            <div class="panel settings-panel" data-settings-section="project" style="grid-column: 1 / -1;">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title">Custom fields</h2>
@@ -1181,7 +1148,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel" style="grid-column: 1 / -1;">
+            <div class="panel settings-panel" data-settings-section="project" style="grid-column: 1 / -1;">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title">Project workflow</h2>
@@ -1199,7 +1166,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="backup">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="Backup &amp; restore">Backup &amp; restore</h2>
@@ -1237,7 +1204,7 @@
               </div>
             </div>
 
-            <div class="panel settings-panel">
+            <div class="panel settings-panel" data-settings-section="backup">
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title" data-i18n="About">About</h2>
@@ -2074,13 +2041,60 @@
     </div>
   </div>
 
+  <!-- INPUT MODAL -->
+  <div class="modal-overlay" id="inputModal">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="inputModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="inputModalTitle">Edit</h2>
+          <p class="modal-subtitle" id="inputModalHint"></p>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="form-group" id="inputModalFieldWrap">
+          <label class="form-label" id="inputModalLabel" for="inputModalField"></label>
+          <input type="text" class="input" id="inputModalField" autocomplete="off">
+          <textarea class="input input-textarea" id="inputModalTextarea" rows="3" style="display:none;"></textarea>
+        </div>
+        <div class="form-group" id="inputModalField2Wrap" hidden>
+          <label class="form-label" id="inputModalLabel2" for="inputModalField2"></label>
+          <input type="text" class="input" id="inputModalField2" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" id="inputModalCancel">Batal</button>
+        <button class="btn-primary" id="inputModalOk">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- NOTIFICATION / REMINDER PANEL -->
+  <div class="modal-overlay" id="notificationModal">
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="notificationModalTitle">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="notificationModalTitle">Pengingat &amp; notifikasi</h2>
+          <p class="modal-subtitle" id="notificationModalSubtitle">Hal yang perlu segera diperhatikan</p>
+        </div>
+        <button class="icon-btn modal-close" data-close-modal="notificationModal" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="notificationModalBody"></div>
+      <div class="modal-footer">
+        <button class="btn-ghost" data-close-modal="notificationModal">Tutup</button>
+        <button class="btn-secondary" id="btnNotificationSettings">Pengaturan notifikasi</button>
+      </div>
+    </div>
+  </div>
+
   <!-- RESTORE MODAL -->
   <div class="modal-overlay" id="restoreModal">
     <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="restoreTitle">
       <div class="modal-header">
         <div>
-          <h2 class="modal-title" id="restoreTitle">Restore backup</h2>
-          <p class="modal-subtitle" id="restoreMessage">Choose how to apply this backup.</p>
+          <h2 class="modal-title" id="restoreTitle">Pulihkan backup</h2>
+          <p class="modal-subtitle" id="restoreMessage">Pilih cara menerapkan backup ini.</p>
         </div>
         <button class="icon-btn modal-close" data-close-modal="restoreModal" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -2092,22 +2106,22 @@
           <label class="restore-option">
             <input type="radio" name="restoreMode" value="merge" checked>
             <span>
-              <span class="restore-option-title">Merge with existing data</span>
-              <span class="restore-option-desc">Keep current records and add/update records from the backup.</span>
+              <span class="restore-option-title">Gabungkan dengan data sekarang</span>
+              <span class="restore-option-desc">Data saat ini tetap ada, lalu catatan dari backup ditambah/diperbarui.</span>
             </span>
           </label>
           <label class="restore-option">
             <input type="radio" name="restoreMode" value="replace">
             <span>
-              <span class="restore-option-title">Replace all data</span>
-              <span class="restore-option-desc">Erase current data and restore only from this backup.</span>
+              <span class="restore-option-title">Ganti semua data</span>
+              <span class="restore-option-desc">Hapus data saat ini dan pulihkan hanya dari backup ini. Snapshot otomatis dibuat sebelum penggantian agar bisa diurungkan.</span>
             </span>
           </label>
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn-ghost" data-close-modal="restoreModal">Cancel</button>
-        <button class="btn-primary" id="btnConfirmRestore">Restore</button>
+        <button class="btn-ghost" data-close-modal="restoreModal">Batal</button>
+        <button class="btn-primary" id="btnConfirmRestore">Pulihkan</button>
       </div>
     </div>
   </div>
