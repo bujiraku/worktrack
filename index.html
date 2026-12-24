@@ -2206,7 +2206,44 @@
           </label>
           <span class="import-file-name" id="bulkImportFileName"></span>
         </div>
-        <div class="form-group">
+        <div class="project-import-grid-section" id="projectImportGridSection" hidden>
+          <div class="project-import-grid-toolbar">
+            <div>
+              <div class="form-label">Tabel data project</div>
+              <p class="form-hint">Isi langsung sel tabel, tempel dari Excel (Ctrl+V) di salah satu sel, atau unggah file CSV/TSV. Baris yang semua selnya kosong diabaikan.</p>
+            </div>
+            <div class="project-import-grid-actions">
+              <button type="button" class="btn-secondary btn-sm" id="btnAddProjectImportRow">+ Tambah baris</button>
+              <button type="button" class="btn-ghost btn-sm" id="btnClearProjectImportRows">Kosongkan</button>
+            </div>
+          </div>
+          <div class="table-wrap project-import-grid-scroll">
+            <table class="project-import-grid" id="projectImportGrid">
+              <thead id="projectImportGridHead"></thead>
+              <tbody id="projectImportGridBody"></tbody>
+            </table>
+          </div>
+          <p class="form-hint project-import-grid-hint">Nama project boleh dikosongkan jika Kumiai, Perusahaan, dan Tanggal TO terisi. Kunci duplikat: Nama project; jika tidak ada, Kumiai + Perusahaan + Tanggal TO. Format tanggal: YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD MMM YYYY, atau nomor seri Excel.</p>
+          <datalist id="projectGridRecruitmentList">
+            <option value="Magang"></option>
+            <option value="Ikusei Shuro"></option>
+            <option value="TG"></option>
+          </datalist>
+          <datalist id="projectGridStatusList">
+            <option value="Planning"></option>
+            <option value="Active"></option>
+            <option value="On Hold"></option>
+            <option value="Completed"></option>
+            <option value="Cancelled"></option>
+          </datalist>
+          <datalist id="projectGridPriorityList">
+            <option value="Low"></option>
+            <option value="Medium"></option>
+            <option value="High"></option>
+            <option value="Urgent"></option>
+          </datalist>
+        </div>
+        <div class="form-group" id="bulkImportTextGroup">
           <label class="form-label" for="bulkImportText">Tempel dari Excel atau CSV</label>
           <textarea id="bulkImportText" class="input input-textarea import-textarea" rows="7" spellcheck="false" autocomplete="off"></textarea>
           <p class="form-hint" id="bulkImportHint"></p>

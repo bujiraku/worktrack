@@ -1694,6 +1694,28 @@ body.dark .cf-req-badge { background:#3a2618; color:#fdba74; border-color:#7c2d1
 .pt-candidate-bulk-btn { white-space: nowrap; }
 #bulkImportModal .modal-footer-split, #candidateBulkModal .modal-footer-split { flex-wrap: wrap; }
 #bulkImportModal .modal-footer-left, #candidateBulkModal .modal-footer-left { flex: 1 1 240px; min-width: 0; }
+.project-import-grid-section { margin-top: 4px; }
+.project-import-grid-toolbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.project-import-grid-toolbar .form-hint { margin: 4px 0 0; }
+.project-import-grid-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.project-import-grid-scroll { max-height: 310px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated); }
+.project-import-grid { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.78rem; }
+.project-import-grid th { position: sticky; top: 0; z-index: 2; padding: 9px 8px; background: var(--bg-muted); border-bottom: 1px solid var(--border); color: var(--text-muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; text-align: left; white-space: nowrap; }
+.project-import-grid th.project-grid-num-head { left: 0; z-index: 3; width: 46px; min-width: 46px; text-align: center; }
+.project-import-grid td { padding: 3px 4px; border-bottom: 1px solid var(--border-light); vertical-align: middle; }
+.project-import-grid tbody tr:last-child td { border-bottom: none; }
+.project-import-grid td.project-grid-num { position: sticky; left: 0; z-index: 1; min-width: 46px; padding: 3px 2px; background: var(--bg-elevated); border-right: 1px solid var(--border-light); color: var(--text-muted); text-align: center; font-size: 0.72rem; }
+.project-grid-num-inner { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.project-grid-row-num { font-weight: 600; line-height: 1.2; }
+.project-grid-remove { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: none; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.project-grid-remove:hover, .project-grid-remove:focus-visible { background: var(--danger-soft); color: var(--danger); outline: none; }
+.project-grid-input { width: 100%; min-width: 124px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text); font-size: 0.78rem; }
+.project-grid-input::placeholder { color: var(--text-muted); opacity: 0.65; }
+.project-grid-input:hover { border-color: var(--border); background: var(--bg); }
+.project-grid-input:focus { outline: none; border-color: var(--primary); background: var(--bg); box-shadow: 0 0 0 2px var(--primary-soft); }
+.project-grid-input[data-grid-field="name"], .project-grid-input[data-grid-field="description"] { min-width: 210px; }
+.project-grid-input[data-grid-field="toDate"], .project-grid-input[data-grid-field="departureDate"], .project-grid-input[data-grid-field="startDate"], .project-grid-input[data-grid-field="dueDate"] { min-width: 132px; }
+.project-import-grid-hint { margin: 8px 0 0; }
 @media (max-width: 720px) {
   .import-toolbar .btn-secondary, .import-file-label { flex: 1 1 auto; justify-content: center; }
   .import-options .form-group { flex-basis: 100%; }

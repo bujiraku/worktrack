@@ -6308,6 +6308,25 @@ const IMPORT_MONTH_ALIASES = {
 
 const BULK_IMPORT_MODULES = {};
 let bulkImportPreview = null;
+const PROJECT_GRID_MIN_ROWS = 3;
+const PROJECT_GRID_FIELD_LISTS = {
+  recruitmentType: 'projectGridRecruitmentList',
+  status: 'projectGridStatusList',
+  priority: 'projectGridPriorityList',
+};
+const PROJECT_GRID_PLACEHOLDERS = {
+  name: 'Otomatis jika kosong',
+  kumiai: 'Nama Kumiai',
+  companyName: 'Nama perusahaan',
+  recruitmentType: 'Magang',
+  toDate: 'DD/MM/YYYY',
+  departureDate: 'DD/MM/YYYY',
+  status: 'Planning',
+  priority: 'Medium',
+  startDate: 'DD/MM/YYYY',
+  dueDate: 'DD/MM/YYYY',
+  description: 'Deskripsi singkat',
+};
 
 function impNorm(value) {
   return String(value ?? '').trim();
@@ -7488,7 +7507,10 @@ function renderBulkImportPreview(preview) {
   };
   if (!preview || preview.empty) {
     resetEmpty();
-    footerHint.textContent = rawText.trim() ? 'Belum ada baris data untuk diimpor.' : 'Tempel data atau pilih file.';
+    const isProjectImport = !!(preview && preview.moduleKey === 'projects');
+    footerHint.textContent = rawText.trim()
+      ? 'Belum ada baris data untuk diimpor.'
+      : (isProjectImport ? 'Isi tabel di atas atau pilih file CSV/TSV.' : 'Tempel data atau pilih file.');
     return;
   }
   if (preview.headerErrors && preview.headerErrors.length) {
@@ -7532,18 +7554,255 @@ function renderBulkImportPreview(preview) {
   footerHint.textContent = `${parts.join(' | ')}.`;
 }
 
+function getProjectImportColumns() {
+  const mod = BULK_IMPORT_MODULES.projects;
+  return mod ? mod.columns : [];
+}
+
+function renderProjectImportGridHead() {
+  const head = document.getElementById('projectImportGridHead');
+  if (!head) return;
+  const cols = getProjectImportColumns();
+  head.innerHTML = `<tr><th class="project-grid-num-head" scope="col">#</th>${cols.map((c) => `<th scope="col">${escapeHTML(c.label)}</th>`).join('')}</tr>`;
+}
+
+function projectGridRowHTML(values = {}) {
+  const cols = getProjectImportColumns();
+  const cells = cols.map((c) => {
+    const listId = PROJECT_GRID_FIELD_LISTS[c.field];
+    const listAttr = listId ? ` list="${listId}"` : '';
+    const placeholder = PROJECT_GRID_PLACEHOLDERS[c.field] || '';
+    const val = values && values[c.field] !== undefined ? String(values[c.field] ?? '') : '';
+    return `<td><input type="text" class="input project-grid-input" data-grid-field="${escapeAttr(c.field)}" value="${escapeAttr(val)}" placeholder="${escapeAttr(placeholder)}" aria-label="${escapeAttr(c.label)}"${listAttr} autocomplete="off" spellcheck="false"></td>`;
+  }).join('');
+  return `<tr data-project-grid-row><td class="project-grid-num"><div class="project-grid-num-inner"><span class="project-grid-row-num"></span><button type="button" class="project-grid-remove" data-remove-project-row title="Hapus baris" aria-label="Hapus baris"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></td>${cells}</tr>`;
+}
+
+function renumberProjectImportRows() {
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return;
+  [...body.querySelectorAll('tr')].forEach((tr, idx) => {
+    const n = tr.querySelector('.project-grid-row-num');
+    if (n) n.textContent = String(idx + 1);
+  });
+}
+
+function appendProjectImportRow(values = {}, opts = {}) {
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return null;
+  body.insertAdjacentHTML('beforeend', projectGridRowHTML(values));
+  const tr = body.lastElementChild;
+  renumberProjectImportRows();
+  if (opts.focus && tr) {
+    const input = tr.querySelector('[data-grid-field="name"]');
+    if (input) input.focus();
+  }
+  return tr;
+}
+
+function projectGridRowHasValue(row) {
+  return getProjectImportColumns().some((c) => String(row && row[c.field] !== undefined ? row[c.field] : '').trim() !== '');
+}
+
+function readProjectImportGridRow(tr) {
+  const row = {};
+  if (!tr) return row;
+  for (const input of tr.querySelectorAll('[data-grid-field]')) {
+    row[input.getAttribute('data-grid-field')] = input.value;
+  }
+  return row;
+}
+
+function readProjectImportGridRows() {
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return [];
+  return [...body.querySelectorAll('tr')].map(readProjectImportGridRow);
+}
+
+function renderProjectImportGrid(records = []) {
+  renderProjectImportGridHead();
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return;
+  const rows = Array.isArray(records) ? records.map((r) => ({ ...r })) : [];
+  while (rows.length < PROJECT_GRID_MIN_ROWS) rows.push({});
+  if (rows.length && projectGridRowHasValue(rows[rows.length - 1])) rows.push({});
+  body.innerHTML = rows.map((row) => projectGridRowHTML(row)).join('');
+  renumberProjectImportRows();
+}
+
+function syncProjectImportGridToTextarea() {
+  const textEl = document.getElementById('bulkImportText');
+  if (!textEl) return;
+  const cols = getProjectImportColumns();
+  const rows = readProjectImportGridRows().filter(projectGridRowHasValue);
+  if (!rows.length) {
+    textEl.value = '';
+    return;
+  }
+  const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  const lines = [cols.map((c) => c.label).join('\t')];
+  for (const row of rows) lines.push(cols.map((c) => clean(row[c.field])).join('\t'));
+  textEl.value = lines.join('\r\n');
+}
+
+function ingestProjectImportText(text) {
+  const mod = BULK_IMPORT_MODULES.projects;
+  const cols = getProjectImportColumns();
+  const parsed = impParseDelimited(text);
+  if (!parsed.rows.length) {
+    renderProjectImportGrid([]);
+    return false;
+  }
+  const mapped = impMapHeaders(parsed.rows[0], mod, true);
+  if (!mapped.presentFields.length) {
+    renderProjectImportGrid([]);
+    return false;
+  }
+  const records = [];
+  for (const cells of parsed.rows.slice(1)) {
+    const rec = {};
+    cols.forEach((c) => {
+      const idx = mapped.fieldIndex[c.field];
+      rec[c.field] = idx === undefined ? '' : String(cells[idx] ?? '').trim();
+    });
+    if (projectGridRowHasValue(rec)) records.push(rec);
+  }
+  renderProjectImportGrid(records);
+  return true;
+}
+
+function ensureProjectImportGridRows(count) {
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return;
+  while (body.querySelectorAll('tr').length < count) appendProjectImportRow({});
+  renumberProjectImportRows();
+}
+
+function applyProjectImportPaste(clipText, targetInput) {
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return;
+  const cols = getProjectImportColumns();
+  const mod = BULK_IMPORT_MODULES.projects;
+  const parsed = impParseDelimited(clipText);
+  if (!parsed.rows.length) return;
+  const existingRows = [...body.querySelectorAll('tr')];
+  const targetRowEl = targetInput ? targetInput.closest('tr') : null;
+  const startRow = targetRowEl ? Math.max(0, existingRows.indexOf(targetRowEl)) : 0;
+  const startCol = targetInput
+    ? Math.max(0, cols.findIndex((c) => c.field === targetInput.getAttribute('data-grid-field')))
+    : 0;
+  const mapped = impMapHeaders(parsed.rows[0], mod, true);
+  const hasHeader = mapped.presentFields.length > 0;
+  const dataRows = hasHeader ? parsed.rows.slice(1) : parsed.rows;
+  if (!dataRows.length) return;
+  ensureProjectImportGridRows(startRow + dataRows.length + 1);
+  const rows = [...body.querySelectorAll('tr')];
+  if (hasHeader) {
+    dataRows.forEach((cells, i) => {
+      const tr = rows[startRow + i];
+      if (!tr) return;
+      cols.forEach((c) => {
+        const idx = mapped.fieldIndex[c.field];
+        if (idx === undefined) return;
+        const input = tr.querySelector(`[data-grid-field="${c.field}"]`);
+        if (input) input.value = String(cells[idx] ?? '').trim();
+      });
+    });
+  } else {
+    dataRows.forEach((cells, i) => {
+      const tr = rows[startRow + i];
+      if (!tr) return;
+      cells.forEach((cell, j) => {
+        const col = cols[startCol + j];
+        if (!col) return;
+        const input = tr.querySelector(`[data-grid-field="${col.field}"]`);
+        if (input) input.value = String(cell ?? '').trim();
+      });
+    });
+  }
+  renumberProjectImportRows();
+  const firstCol = hasHeader ? cols.find((c) => mapped.fieldIndex[c.field] !== undefined) : cols[startCol];
+  const focusField = firstCol ? firstCol.field : (cols[0] ? cols[0].field : '');
+  const focusInput = rows[startRow] && focusField ? rows[startRow].querySelector(`[data-grid-field="${focusField}"]`) : null;
+  if (focusInput) focusInput.focus();
+  syncProjectImportGridToTextarea();
+  refreshBulkImportPreview();
+}
+
+function onProjectImportGridPaste(e) {
+  const clip = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+  if (!clip) return;
+  if (!/[\t\r\n]/.test(clip)) return;
+  const target = e.target.closest ? e.target.closest('[data-grid-field]') : null;
+  e.preventDefault();
+  applyProjectImportPaste(clip, target);
+}
+
+function onProjectImportGridInput(e) {
+  const input = e.target && e.target.closest ? e.target.closest('[data-grid-field]') : null;
+  if (!input) return;
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return;
+  const tr = input.closest('tr');
+  const rows = [...body.querySelectorAll('tr')];
+  if (rows.length && tr === rows[rows.length - 1] && projectGridRowHasValue(readProjectImportGridRow(tr))) {
+    appendProjectImportRow({});
+  }
+  syncProjectImportGridToTextarea();
+  refreshBulkImportPreview();
+}
+
+function onProjectImportGridClick(e) {
+  const removeBtn = e.target.closest ? e.target.closest('[data-remove-project-row]') : null;
+  if (!removeBtn) return;
+  const body = document.getElementById('projectImportGridBody');
+  if (!body) return;
+  const tr = removeBtn.closest('tr');
+  const rows = [...body.querySelectorAll('tr')];
+  if (!tr) return;
+  if (rows.length > 1) tr.remove();
+  else tr.querySelectorAll('[data-grid-field]').forEach((input) => { input.value = ''; });
+  if (!body.querySelectorAll('tr').length) appendProjectImportRow({});
+  renumberProjectImportRows();
+  syncProjectImportGridToTextarea();
+  refreshBulkImportPreview();
+}
+
+function configureBulkImportInputMode(moduleKey) {
+  const isProjects = moduleKey === 'projects';
+  const textGroup = document.getElementById('bulkImportTextGroup');
+  if (textGroup) textGroup.hidden = isProjects;
+  const gridSection = document.getElementById('projectImportGridSection');
+  if (gridSection) gridSection.hidden = !isProjects;
+  const hints = document.getElementById('bulkImportColumns');
+  if (hints) hints.hidden = isProjects;
+  if (isProjects) renderProjectImportGridHead();
+}
+
+function handleBulkImportTextInput() {
+  const moduleKey = document.getElementById('bulkImportModule').value;
+  const textEl = document.getElementById('bulkImportText');
+  if (moduleKey === 'projects' && textEl) ingestProjectImportText(textEl.value);
+  refreshBulkImportPreview();
+}
+
 function openBulkImportModal(moduleKey) {
   const mod = BULK_IMPORT_MODULES[moduleKey];
   if (!mod) return;
+  const isProjects = moduleKey === 'projects';
   document.getElementById('bulkImportModule').value = moduleKey;
   document.getElementById('bulkImportTitle').textContent = `Impor massal - ${mod.label}`;
-  document.getElementById('bulkImportSubtitle').textContent = 'Tempel dari Excel/CSV atau unggah file, cek pratinjau, lalu impor.';
+  document.getElementById('bulkImportSubtitle').textContent = isProjects
+    ? 'Isi tabel, tempel dari Excel/CSV, atau unggah file, cek pratinjau, lalu impor.'
+    : 'Tempel dari Excel/CSV atau unggah file, cek pratinjau, lalu impor.';
   document.getElementById('bulkImportText').value = '';
   document.getElementById('bulkImportFile').value = '';
   document.getElementById('bulkImportFileName').textContent = '';
   document.getElementById('bulkImportDuplicateMode').value = 'skip';
   document.getElementById('bulkImportHint').textContent = 'Tempel data termasuk baris judul kolom (header). Pemisah tab, koma, atau titik koma didukung.';
   renderBulkImportColumnHint(mod);
+  configureBulkImportInputMode(moduleKey);
+  if (isProjects) renderProjectImportGrid([]);
   bulkImportPreview = null;
   renderBulkImportPreview(computeBulkImportPreview(moduleKey, '', 'skip'));
   openModal('bulkImportModal');
@@ -7565,6 +7824,8 @@ async function handleBulkImportFileChange(e) {
   try {
     const text = await file.text();
     document.getElementById('bulkImportText').value = text;
+    const moduleKey = document.getElementById('bulkImportModule').value;
+    if (moduleKey === 'projects') ingestProjectImportText(text);
     const kb = Math.max(1, Math.round(file.size / 1024));
     document.getElementById('bulkImportFileName').textContent = `${file.name} (${kb} KB)`;
     refreshBulkImportPreview();
@@ -7680,7 +7941,7 @@ function bindBulkImportEvents() {
     btn.addEventListener('click', () => openBulkImportModal(btn.getAttribute('data-import-module')));
   });
   const textEl = document.getElementById('bulkImportText');
-  if (textEl) textEl.addEventListener('input', refreshBulkImportPreview);
+  if (textEl) textEl.addEventListener('input', handleBulkImportTextInput);
   const modeEl = document.getElementById('bulkImportDuplicateMode');
   if (modeEl) modeEl.addEventListener('change', refreshBulkImportPreview);
   const fileEl = document.getElementById('bulkImportFile');
@@ -7689,6 +7950,27 @@ function bindBulkImportEvents() {
   if (tplBtn) tplBtn.addEventListener('click', downloadBulkImportTemplate);
   const confirmBtn = document.getElementById('btnConfirmBulkImport');
   if (confirmBtn) confirmBtn.addEventListener('click', confirmBulkImport);
+  const gridBody = document.getElementById('projectImportGridBody');
+  if (gridBody) {
+    gridBody.addEventListener('input', onProjectImportGridInput);
+    gridBody.addEventListener('paste', onProjectImportGridPaste);
+    gridBody.addEventListener('click', onProjectImportGridClick);
+  }
+  const addRowBtn = document.getElementById('btnAddProjectImportRow');
+  if (addRowBtn) {
+    addRowBtn.addEventListener('click', () => appendProjectImportRow({}, { focus: true }));
+  }
+  const clearRowsBtn = document.getElementById('btnClearProjectImportRows');
+  if (clearRowsBtn) {
+    clearRowsBtn.addEventListener('click', () => {
+      renderProjectImportGrid([]);
+      const hiddenText = document.getElementById('bulkImportText');
+      if (hiddenText) hiddenText.value = '';
+      const fileName = document.getElementById('bulkImportFileName');
+      if (fileName) fileName.textContent = '';
+      refreshBulkImportPreview();
+    });
+  }
   const candText = document.getElementById('candidateBulkText');
   if (candText) candText.addEventListener('input', refreshCandidateBulkPreview);
   const candConfirm = document.getElementById('btnConfirmCandidateBulk');
