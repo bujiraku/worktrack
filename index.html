@@ -2188,7 +2188,7 @@
           <h2 class="modal-title" id="bulkImportTitle">Impor massal</h2>
           <p class="modal-subtitle" id="bulkImportSubtitle">Tempel dari Excel/CSV atau unggah file, cek pratinjau, lalu impor.</p>
         </div>
-        <button class="icon-btn modal-close" data-close-modal="bulkImportModal" aria-label="Close">
+        <button class="icon-btn modal-close" data-close-modal="bulkImportModal" aria-label="Tutup">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>
@@ -2209,7 +2209,7 @@
         <div class="project-import-grid-section" id="projectImportGridSection" hidden>
           <div class="project-import-grid-toolbar">
             <div>
-              <div class="form-label">Tabel data project</div>
+              <div class="form-label">Tabel data proyek</div>
               <p class="form-hint">Isi langsung sel tabel, tempel dari Excel (Ctrl+V) di salah satu sel, atau unggah file CSV/TSV. Baris yang semua selnya kosong diabaikan.</p>
             </div>
             <div class="project-import-grid-actions">
@@ -2223,24 +2223,11 @@
               <tbody id="projectImportGridBody"></tbody>
             </table>
           </div>
-          <p class="form-hint project-import-grid-hint">Nama project boleh dikosongkan jika Kumiai, Perusahaan, dan Tanggal TO terisi. Kunci duplikat: Nama project; jika tidak ada, Kumiai + Perusahaan + Tanggal TO. Format tanggal: YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD MMM YYYY, atau nomor seri Excel.</p>
+          <p class="form-hint project-import-grid-hint">Nama proyek dibuat otomatis dari Kumiai, Perusahaan, dan Tanggal TO. Status otomatis <strong>Aktif</strong>, prioritas otomatis <strong>Sedang</strong>; tanggal mulai dan tenggat dikosongkan. Kunci duplikat: Kumiai + Perusahaan + Tanggal TO. Format tanggal: YYYY-MM-DD, DD/MM/YYYY, DD-MM-YYYY, DD MMM YYYY, atau nomor seri Excel.</p>
           <datalist id="projectGridRecruitmentList">
             <option value="Magang"></option>
             <option value="Ikusei Shuro"></option>
             <option value="TG"></option>
-          </datalist>
-          <datalist id="projectGridStatusList">
-            <option value="Planning"></option>
-            <option value="Active"></option>
-            <option value="On Hold"></option>
-            <option value="Completed"></option>
-            <option value="Cancelled"></option>
-          </datalist>
-          <datalist id="projectGridPriorityList">
-            <option value="Low"></option>
-            <option value="Medium"></option>
-            <option value="High"></option>
-            <option value="Urgent"></option>
           </datalist>
         </div>
         <div class="form-group" id="bulkImportTextGroup">
@@ -2252,7 +2239,7 @@
           <div class="form-group">
             <label class="form-label" for="bulkImportDuplicateMode">Jika data sudah ada</label>
             <select id="bulkImportDuplicateMode" class="input input-select">
-              <option value="skip">Lewati (default)</option>
+              <option value="skip">Lewati (bawaan)</option>
               <option value="update">Perbarui data yang ada</option>
             </select>
           </div>
@@ -2283,7 +2270,7 @@
           <h2 class="modal-title" id="candidateBulkTitle">Tambah kandidat lulus massal</h2>
           <p class="modal-subtitle" id="candidateBulkContext"></p>
         </div>
-        <button class="icon-btn modal-close" data-close-modal="candidateBulkModal" aria-label="Close">
+        <button class="icon-btn modal-close" data-close-modal="candidateBulkModal" aria-label="Tutup">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>
       </div>

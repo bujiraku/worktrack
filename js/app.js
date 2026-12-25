@@ -4622,7 +4622,7 @@ function openProjectModal(id = null) {
   document.getElementById('projectId').value = '';
   document.getElementById('projectName').value = '';
   document.getElementById('projectDescription').value = '';
-  document.getElementById('projectStatus').value = 'Planning';
+  document.getElementById('projectStatus').value = 'Active';
   document.getElementById('projectPriority').value = 'Medium';
   document.getElementById('projectStartDate').value = '';
   document.getElementById('projectDueDate').value = '';
@@ -4637,7 +4637,7 @@ function openProjectModal(id = null) {
   document.getElementById('projectModalTitle').textContent = t('New project');
   if (id) {
     const p = state.projects.find((x) => x.id === id);
-    if (!p) { showToast('Project tidak ditemukan.', 'error'); return; }
+    if (!p) { showToast('Proyek tidak ditemukan.', 'error'); return; }
     document.getElementById('projectModalTitle').textContent = t('Edit project');
     document.getElementById('projectId').value = p.id;
     document.getElementById('projectRecruitmentType').value = getRecruitmentType(p);
@@ -4651,7 +4651,7 @@ function openProjectModal(id = null) {
     const autoTitle = buildProjectTitle({ kumiai: kumiaiName, companyName: p.companyName || '', toDate: p.toDate || '' });
     state._projectNameTouched = !(autoTitle && p.name === autoTitle);
     document.getElementById('projectDescription').value = p.description || '';
-    document.getElementById('projectStatus').value = p.status || 'Planning';
+    document.getElementById('projectStatus').value = p.status || 'Active';
     document.getElementById('projectPriority').value = p.priority || 'Medium';
     document.getElementById('projectStartDate').value = p.startDate || '';
     document.getElementById('projectDueDate').value = p.dueDate || '';
@@ -6311,20 +6311,13 @@ let bulkImportPreview = null;
 const PROJECT_GRID_MIN_ROWS = 3;
 const PROJECT_GRID_FIELD_LISTS = {
   recruitmentType: 'projectGridRecruitmentList',
-  status: 'projectGridStatusList',
-  priority: 'projectGridPriorityList',
 };
 const PROJECT_GRID_PLACEHOLDERS = {
-  name: 'Otomatis jika kosong',
   kumiai: 'Nama Kumiai',
   companyName: 'Nama perusahaan',
-  recruitmentType: 'Magang',
+  recruitmentType: 'Pilih atau ketik',
   toDate: 'DD/MM/YYYY',
   departureDate: 'DD/MM/YYYY',
-  status: 'Planning',
-  priority: 'Medium',
-  startDate: 'DD/MM/YYYY',
-  dueDate: 'DD/MM/YYYY',
   description: 'Deskripsi singkat',
 };
 
@@ -6456,12 +6449,12 @@ function impParseDateTime(raw) {
   const serialMatch = s.match(/^(\d+)[.,](\d+)$/);
   if (serialMatch) {
     const iso = impExcelSerialToISO(serialMatch[1]);
-    if (!iso) return { ok: false, value: '', error: `Tanggal/reminder tidak valid: "${s}".` };
+    if (!iso) return { ok: false, value: '', error: `Tanggal/pengingat tidak valid: "${s}".` };
     const frac = Number(`0.${serialMatch[2]}`);
     const total = Math.round(frac * 24 * 60);
     const [y, mo, da] = iso.split('-').map(Number);
     const dt = new Date(y, mo - 1, da, Math.floor(total / 60) % 24, total % 60, 0, 0);
-    if (Number.isNaN(dt.getTime())) return { ok: false, value: '', error: `Tanggal/reminder tidak valid: "${s}".` };
+    if (Number.isNaN(dt.getTime())) return { ok: false, value: '', error: `Tanggal/pengingat tidak valid: "${s}".` };
     return { ok: true, value: dt.toISOString() };
   }
   let datePart = s;
@@ -6472,13 +6465,13 @@ function impParseDateTime(raw) {
     timePart = m[2].trim();
   }
   const d = impParseDate(datePart);
-  if (!d.ok) return { ok: false, value: '', error: `Tanggal/reminder tidak valid: "${s}".` };
+  if (!d.ok) return { ok: false, value: '', error: `Tanggal/pengingat tidak valid: "${s}".` };
   const t = impParseTime(timePart);
-  if (!t.ok) return { ok: false, value: '', error: `Tanggal/reminder tidak valid: "${s}".` };
+  if (!t.ok) return { ok: false, value: '', error: `Tanggal/pengingat tidak valid: "${s}".` };
   const [y, mo, da] = d.value.split('-').map(Number);
   const [hh, mm] = (t.value || '00:00').split(':').map(Number);
   const dt = new Date(y, mo - 1, da, hh || 0, mm || 0, 0, 0);
-  if (Number.isNaN(dt.getTime())) return { ok: false, value: '', error: `Tanggal/reminder tidak valid: "${s}".` };
+  if (Number.isNaN(dt.getTime())) return { ok: false, value: '', error: `Tanggal/pengingat tidak valid: "${s}".` };
   return { ok: true, value: dt.toISOString() };
 }
 
@@ -6637,7 +6630,7 @@ function impMapHeaders(headerCells, mod, relaxRequired = false) {
   const presentFields = mod.columns.filter((c) => c.field in fieldIndex).map((c) => c.field);
   const missingRequired = mod.columns.filter((c) => c.required && !(c.field in fieldIndex)).map((c) => c.label);
   const errors = [];
-  if (!presentFields.length) errors.push('Baris pertama harus berisi nama kolom (header) yang dikenali.');
+  if (!presentFields.length) errors.push('Baris pertama harus berisi nama kolom yang dikenali.');
   if (presentFields.length && missingRequired.length && !relaxRequired) errors.push(`Kolom wajib belum ada: ${missingRequired.join(', ')}.`);
   return { fieldIndex, presentFields, errors };
 }
@@ -6770,23 +6763,23 @@ BULK_IMPORT_MODULES.students = {
 
 BULK_IMPORT_MODULES.tasks = {
   key: 'tasks',
-  label: 'Task / Inbox',
+  label: 'Tugas / Kotak Masuk',
   entityType: 'task',
   store: 'tasks',
   fileSlug: 'tasks',
-  duplicateHint: 'Judul + Project',
+  duplicateHint: 'Judul + Proyek',
   columns: [
     { field: 'title', label: 'Judul', required: true, aliases: ['title', 'judul task', 'task', 'nama task', 'task title', 'tugas'] },
     { field: 'description', label: 'Deskripsi', aliases: ['description', 'desc', 'detail', 'keterangan'] },
     { field: 'status', label: 'Status', aliases: ['status task', 'task status'] },
     { field: 'priority', label: 'Prioritas', aliases: ['priority', 'urgensi'] },
     { field: 'categoryId', label: 'Kategori', aliases: ['category', 'kategori task', 'task category'] },
-    { field: 'projectId', label: 'Project', aliases: ['proyek', 'nama project', 'nama proyek', 'project name', 'project terkait', 'proyek terkait'] },
-    { field: 'studentId', label: 'Student', aliases: ['siswa', 'nama siswa', 'student name', 'siswa terkait', 'mahasiswa'] },
+    { field: 'projectId', label: 'Proyek', aliases: ['project', 'nama project', 'nama proyek', 'project name', 'project terkait', 'proyek terkait'] },
+    { field: 'studentId', label: 'Siswa', aliases: ['student', 'nama siswa', 'student name', 'siswa terkait', 'mahasiswa'] },
     { field: 'startDate', label: 'Mulai', aliases: ['tanggal mulai', 'start', 'start date', 'tgl mulai'] },
     { field: 'dueDate', label: 'Tenggat', aliases: ['deadline', 'due', 'due date', 'tenggat waktu', 'batas waktu', 'tgl tenggat', 'target selesai'] },
     { field: 'relatedPerson', label: 'Terkait', aliases: ['related', 'related person', 'orang terkait', 'kontak', 'contact', 'pihak terkait'] },
-    { field: 'tags', label: 'Tags', aliases: ['tag', 'label'] },
+    { field: 'tags', label: 'Tag', aliases: ['tags', 'label'] },
     { field: 'notes', label: 'Catatan', aliases: ['notes', 'note', 'keterangan', 'memo'] },
   ],
   keys(values) {
@@ -6820,13 +6813,13 @@ BULK_IMPORT_MODULES.tasks = {
     const projRaw = impNorm(values.projectId);
     if (projRaw) {
       const p = impFindProject(projRaw);
-      if (!p) errors.push(`Project tidak ditemukan: "${projRaw}".`);
+      if (!p) errors.push(`Proyek tidak ditemukan: "${projRaw}".`);
       else data.projectId = p.id;
     } else if (!isUpdate) data.projectId = '';
     const studRaw = impNorm(values.studentId);
     if (studRaw) {
       const st = impFindStudent(studRaw);
-      if (!st) errors.push(`Student tidak ditemukan: "${studRaw}".`);
+      if (!st) errors.push(`Siswa tidak ditemukan: "${studRaw}".`);
       else data.studentId = st.id;
     } else if (!isUpdate) data.studentId = '';
     impApplyDateField(values, 'startDate', 'Tanggal mulai', data, errors, isUpdate);
@@ -6871,15 +6864,15 @@ BULK_IMPORT_MODULES.documents = {
   entityType: 'document',
   store: 'documents',
   fileSlug: 'dokumen',
-  duplicateHint: 'Nama dokumen + Project + Student',
+  duplicateHint: 'Nama dokumen + Proyek + Siswa',
   columns: [
     { field: 'documentName', label: 'Nama dokumen', required: true, aliases: ['nama dokumen', 'document name', 'dokumen', 'document', 'nama file', 'judul dokumen'] },
     { field: 'documentType', label: 'Jenis', aliases: ['jenis dokumen', 'tipe dokumen', 'document type', 'type', 'tipe', 'kategori dokumen'] },
     { field: 'status', label: 'Status', aliases: ['status dokumen', 'document status'] },
     { field: 'companyName', label: 'Perusahaan', aliases: ['company', 'company name', 'nama perusahaan'] },
-    { field: 'studentId', label: 'Student', aliases: ['student', 'siswa', 'nama siswa', 'student name', 'siswa terkait'] },
-    { field: 'projectId', label: 'Project', aliases: ['project', 'proyek', 'nama project', 'nama proyek', 'project name', 'project terkait'] },
-    { field: 'requestDate', label: 'Tanggal request', aliases: ['tanggal request', 'tgl request', 'request date', 'tanggal diminta', 'tanggal permintaan', 'diminta'] },
+    { field: 'studentId', label: 'Siswa', aliases: ['student', 'nama siswa', 'student name', 'siswa terkait'] },
+    { field: 'projectId', label: 'Proyek', aliases: ['project', 'nama project', 'nama proyek', 'project name', 'project terkait'] },
+    { field: 'requestDate', label: 'Tanggal permintaan', aliases: ['tanggal request', 'tgl request', 'request date', 'tanggal diminta', 'tanggal permintaan', 'diminta'] },
     { field: 'receivedDate', label: 'Tanggal diterima', aliases: ['tanggal diterima', 'tgl diterima', 'received date', 'diterima', 'tanggal terima'] },
     { field: 'dueDate', label: 'Tenggat', aliases: ['tenggat', 'deadline', 'due date', 'batas waktu', 'tenggat waktu', 'target selesai'] },
     { field: 'fileUrl', label: 'URL file', aliases: ['url file', 'url', 'link', 'link file', 'file url', 'file', 'url dokumen', 'tautan'] },
@@ -6908,13 +6901,13 @@ BULK_IMPORT_MODULES.documents = {
     const studRaw = impNorm(values.studentId);
     if (studRaw) {
       const st = impFindStudent(studRaw);
-      if (!st) errors.push(`Student tidak ditemukan: "${studRaw}".`);
+      if (!st) errors.push(`Siswa tidak ditemukan: "${studRaw}".`);
       else data.studentId = st.id;
     } else if (!isUpdate) data.studentId = '';
     const projRaw = impNorm(values.projectId);
     if (projRaw) {
       const p = impFindProject(projRaw);
-      if (!p) errors.push(`Project tidak ditemukan: "${projRaw}".`);
+      if (!p) errors.push(`Proyek tidak ditemukan: "${projRaw}".`);
       else data.projectId = p.id;
     } else if (!isUpdate) data.projectId = '';
     impApplyDateField(values, 'requestDate', 'Tanggal request', data, errors, isUpdate);
@@ -6945,7 +6938,7 @@ BULK_IMPORT_MODULES.documents = {
 
 BULK_IMPORT_MODULES.followups = {
   key: 'followups',
-  label: 'Follow-up',
+  label: 'Tindak Lanjut',
   entityType: 'followup',
   store: 'followups',
   fileSlug: 'followups',
@@ -6958,7 +6951,7 @@ BULK_IMPORT_MODULES.followups = {
     { field: 'status', label: 'Status', aliases: ['status follow up', 'status follow-up', 'followup status'] },
     { field: 'lastContactDate', label: 'Kontak terakhir', aliases: ['tanggal kontak terakhir', 'last contact', 'last contact date', 'terakhir dihubungi'] },
     { field: 'nextFollowUpDate', label: 'Follow-up berikutnya', aliases: ['follow up berikutnya', 'follow-up berikutnya', 'followup berikutnya', 'next follow up', 'next follow-up', 'next follow up date', 'tanggal follow up berikutnya'] },
-    { field: 'relatedTaskId', label: 'Task terkait', aliases: ['tugas terkait', 'related task', 'task', 'tugas', 'related task id'] },
+    { field: 'relatedTaskId', label: 'Tugas terkait', aliases: ['task terkait', 'tugas terkait', 'related task', 'task', 'tugas', 'related task id'] },
     { field: 'notes', label: 'Catatan', aliases: ['notes', 'note', 'keterangan', 'memo'] },
   ],
   keys(values) {
@@ -6994,7 +6987,7 @@ BULK_IMPORT_MODULES.followups = {
     const taskRaw = impNorm(values.relatedTaskId);
     if (taskRaw) {
       const task = impFindTask(taskRaw);
-      if (!task) errors.push(`Task terkait tidak ditemukan: "${taskRaw}".`);
+      if (!task) errors.push(`Tugas terkait tidak ditemukan: "${taskRaw}".`);
       else data.relatedTaskId = task.id;
     } else if (!isUpdate) data.relatedTaskId = '';
     impApplyTextField(values, 'notes', data, isUpdate);
@@ -7023,18 +7016,13 @@ BULK_IMPORT_MODULES.projects = {
   entityType: 'project',
   store: 'projects',
   fileSlug: 'projects',
-  duplicateHint: 'Nama project; jika tidak ada, Kumiai + Perusahaan + Tanggal TO',
+  duplicateHint: 'Kumiai + Perusahaan + Tanggal TO',
   columns: [
-    { field: 'name', label: 'Nama project', required: false, aliases: ['nama proyek', 'project name', 'project', 'proyek', 'judul', 'title'] },
     { field: 'kumiai', label: 'Kumiai', aliases: ['nama kumiai'] },
     { field: 'companyName', label: 'Perusahaan', aliases: ['company', 'company name', 'nama perusahaan'] },
     { field: 'recruitmentType', label: 'Jenis rekrutmen', aliases: ['recruitment type', 'jenis', 'tipe rekrutmen', 'program'] },
     { field: 'toDate', label: 'Tanggal TO', aliases: ['tanggal to', 'tanggal turun to', 'tgl to', 'tgl turun to', 'to date', 'tanggal turun', 'turun to'] },
     { field: 'departureDate', label: 'Rencana keberangkatan', aliases: ['keberangkatan', 'tanggal keberangkatan', 'departure', 'departure date', 'rencana berangkat', 'berangkat'] },
-    { field: 'status', label: 'Status', aliases: ['status project', 'project status'] },
-    { field: 'priority', label: 'Prioritas', aliases: ['priority'] },
-    { field: 'startDate', label: 'Mulai', aliases: ['tanggal mulai', 'start', 'start date'] },
-    { field: 'dueDate', label: 'Tenggat', aliases: ['deadline', 'due date', 'target selesai', 'batas waktu'] },
     { field: 'description', label: 'Deskripsi', aliases: ['description', 'desc', 'keterangan'] },
   ],
   keys(values) {
@@ -7089,7 +7077,7 @@ BULK_IMPORT_MODULES.projects = {
     } else {
       const autoName = rawName || buildProjectTitle({ kumiai: kumiaiRaw, companyName: companyRaw, toDate: toIso });
       if (autoName) data.name = autoName;
-      else errors.push('Nama project wajib diisi (atau isi Kumiai/Perusahaan/Tanggal TO).');
+      else errors.push('Isi Kumiai, Perusahaan, atau Tanggal TO agar nama proyek dapat dibuat.');
     }
     impApplyTextField(values, 'kumiai', data, isUpdate);
     impApplyTextField(values, 'companyName', data, isUpdate);
@@ -7097,30 +7085,23 @@ BULK_IMPORT_MODULES.projects = {
     if (toIso) data.toDate = toIso;
     else if (!isUpdate) data.toDate = '';
     impApplyDateField(values, 'departureDate', 'Rencana keberangkatan', data, errors, isUpdate);
-    const statusAllowed = ['Planning', 'Active', 'On Hold', 'Completed', 'Cancelled'];
-    impApplyOptionField(values, 'status', 'Status', statusAllowed, { ...impStatusAliases(statusAllowed), ...IMPORT_PROJECT_STATUS_ALIASES }, 'Planning', data, errors, isUpdate);
-    const priorityAllowed = ['Low', 'Medium', 'High', 'Urgent'];
-    impApplyOptionField(values, 'priority', 'Prioritas', priorityAllowed, IMPORT_PRIORITY_ALIASES, 'Medium', data, errors, isUpdate);
-    impApplyDateField(values, 'startDate', 'Tanggal mulai', data, errors, isUpdate);
-    impApplyDateField(values, 'dueDate', 'Tenggat', data, errors, isUpdate);
     impApplyTextField(values, 'description', data, isUpdate);
     if (errors.length) return { errors };
     if (isUpdate) return { patch: data };
-    const status = data.status || 'Planning';
     return {
       record: {
         name: data.name || '',
         description: data.description || '',
-        status,
-        startDate: data.startDate || '',
-        dueDate: data.dueDate || '',
-        priority: data.priority || 'Medium',
+        status: 'Active',
+        startDate: '',
+        dueDate: '',
+        priority: 'Medium',
         recruitmentType: data.recruitmentType || 'Magang',
         kumiai: data.kumiai || '',
         companyName: data.companyName || '',
         toDate: data.toDate || '',
         departureDate: data.departureDate || '',
-        completedAt: status === 'Completed' ? ((opts && opts.now) || nowISO()) : '',
+        completedAt: '',
         customFields: {},
         workflow: [],
       },
@@ -7154,7 +7135,7 @@ BULK_IMPORT_MODULES.events = {
     { field: 'time', label: 'Jam', aliases: ['waktu', 'time', 'jam mulai', 'start time'] },
     { field: 'endDate', label: 'Tanggal selesai', aliases: ['tanggal selesai', 'end date', 'tgl selesai', 'tanggal berakhir', 'berakhir', 'sampai'] },
     { field: 'description', label: 'Deskripsi', aliases: ['description', 'desc', 'keterangan', 'catatan'] },
-    { field: 'reminderDate', label: 'Reminder', aliases: ['pengingat', 'reminder date', 'tanggal pengingat', 'pengingat tanggal'] },
+    { field: 'reminderDate', label: 'Pengingat', aliases: ['reminder', 'reminder date', 'tanggal pengingat', 'pengingat tanggal'] },
   ],
   keys(values) {
     const title = impNorm(values.title);
@@ -7221,7 +7202,7 @@ function impParseDayList(raw) {
 
 BULK_IMPORT_MODULES.recurring = {
   key: 'recurring',
-  label: 'Tugas berulang',
+  label: 'Tugas Berulang',
   entityType: 'recurring',
   store: 'recurring',
   fileSlug: 'recurring',
@@ -7351,7 +7332,7 @@ BULK_IMPORT_MODULES.recurring = {
   },
 };
 
-const IMPORT_STATUS_LABEL = { new: 'Baru', update: 'Diperbarui', skip: 'Dilewati', duplicate: 'Duplikat', error: 'Error' };
+const IMPORT_STATUS_LABEL = { new: 'Baru', update: 'Diperbarui', skip: 'Dilewati', duplicate: 'Duplikat', error: 'Kesalahan' };
 const IMPORT_STATUS_PILL = { new: 'pill-green', update: 'pill-blue', skip: 'pill-gray', duplicate: 'pill-amber', error: 'pill-red' };
 
 function computeBulkImportPreview(moduleKey, rawText, duplicateMode) {
@@ -7524,9 +7505,9 @@ function renderBulkImportPreview(preview) {
   statsEl.innerHTML = [
     `<span class="pill pill-gray">${stats.total} baris</span>`,
     `<span class="pill pill-green">Baru: ${stats.new}</span>`,
-    `<span class="pill pill-blue">Update: ${stats.update}</span>`,
+    `<span class="pill pill-blue">Diperbarui: ${stats.update}</span>`,
     `<span class="pill pill-amber">Duplikat dilewati: ${stats.duplicate}</span>`,
-    `<span class="pill pill-red">Error: ${stats.error}</span>`,
+    `<span class="pill pill-red">Kesalahan: ${stats.error}</span>`,
   ].join('');
   const labels = preview.presentFields.map((field) => {
     const col = mod.columns.find((c) => c.field === field);
@@ -7549,7 +7530,7 @@ function renderBulkImportPreview(preview) {
   wrap.hidden = false;
   confirmBtn.disabled = importable === 0 || !!state._bulkImportBusy;
   confirmBtn.textContent = state._bulkImportBusy ? 'Mengimpor...' : 'Impor data';
-  const parts = [`${stats.total} baris`, `siap diimpor ${importable} (baru ${stats.new}, update ${stats.update})`, `dilewati ${stats.duplicate}`, `error ${stats.error}`];
+  const parts = [`${stats.total} baris`, `siap diimpor ${importable} (baru ${stats.new}, diperbarui ${stats.update})`, `dilewati ${stats.duplicate}`, `kesalahan ${stats.error}`];
   if (preview.rows.length > limit) parts.push(`pratinjau menampilkan ${limit} baris pertama`);
   footerHint.textContent = `${parts.join(' | ')}.`;
 }
@@ -7594,7 +7575,7 @@ function appendProjectImportRow(values = {}, opts = {}) {
   const tr = body.lastElementChild;
   renumberProjectImportRows();
   if (opts.focus && tr) {
-    const input = tr.querySelector('[data-grid-field="name"]');
+    const input = tr.querySelector('[data-grid-field]');
     if (input) input.focus();
   }
   return tr;
@@ -7799,7 +7780,7 @@ function openBulkImportModal(moduleKey) {
   document.getElementById('bulkImportFile').value = '';
   document.getElementById('bulkImportFileName').textContent = '';
   document.getElementById('bulkImportDuplicateMode').value = 'skip';
-  document.getElementById('bulkImportHint').textContent = 'Tempel data termasuk baris judul kolom (header). Pemisah tab, koma, atau titik koma didukung.';
+  document.getElementById('bulkImportHint').textContent = 'Tempel data termasuk baris judul kolom. Pemisah tab, koma, atau titik koma didukung.';
   renderBulkImportColumnHint(mod);
   configureBulkImportInputMode(moduleKey);
   if (isProjects) renderProjectImportGrid([]);
@@ -8032,7 +8013,7 @@ function computeCandidateBulkPreview(rawText) {
 
 function openCandidateBulkModal(projectId, stepId) {
   const project = getProject(projectId);
-  if (!project) { showToast('Project tidak ditemukan.', 'error'); return; }
+  if (!project) { showToast('Proyek tidak ditemukan.', 'error'); return; }
   const step = getStepById(project, stepId);
   if (!step) { showToast('Langkah tidak ditemukan.', 'error'); return; }
   state._candidateBulk = { projectId, stepId };
@@ -8073,7 +8054,7 @@ function refreshCandidateBulkPreview() {
   }
   const stats = [];
   stats.push(`<span class="pill pill-green">Siap ditambah: ${preview.newCount}</span>`);
-  if (preview.existingStudentCount) stats.push(`<span class="pill pill-blue">Sudah ada di Students: ${preview.existingStudentCount}</span>`);
+  if (preview.existingStudentCount) stats.push(`<span class="pill pill-blue">Sudah ada di Siswa: ${preview.existingStudentCount}</span>`);
   if (preview.dupInStep) stats.push(`<span class="pill pill-amber">Sudah di daftar: ${preview.dupInStep}</span>`);
   if (preview.dupInBatch) stats.push(`<span class="pill pill-gray">Duplikat input: ${preview.dupInBatch}</span>`);
   const limit = 150;
@@ -8094,7 +8075,7 @@ async function confirmCandidateBulk() {
   const ctx = state._candidateBulk;
   const target = getCandidateBulkTarget();
   if (!ctx || !target) {
-    showToast('Project atau langkah tidak ditemukan.', 'error');
+    showToast('Proyek atau langkah tidak ditemukan.', 'error');
     return;
   }
   const textEl = document.getElementById('candidateBulkText');

@@ -1713,8 +1713,8 @@ body.dark .cf-req-badge { background:#3a2618; color:#fdba74; border-color:#7c2d1
 .project-grid-input::placeholder { color: var(--text-muted); opacity: 0.65; }
 .project-grid-input:hover { border-color: var(--border); background: var(--bg); }
 .project-grid-input:focus { outline: none; border-color: var(--primary); background: var(--bg); box-shadow: 0 0 0 2px var(--primary-soft); }
-.project-grid-input[data-grid-field="name"], .project-grid-input[data-grid-field="description"] { min-width: 210px; }
-.project-grid-input[data-grid-field="toDate"], .project-grid-input[data-grid-field="departureDate"], .project-grid-input[data-grid-field="startDate"], .project-grid-input[data-grid-field="dueDate"] { min-width: 132px; }
+.project-grid-input[data-grid-field="description"] { min-width: 240px; }
+.project-grid-input[data-grid-field="toDate"], .project-grid-input[data-grid-field="departureDate"] { min-width: 140px; }
 .project-import-grid-hint { margin: 8px 0 0; }
 @media (max-width: 720px) {
   .import-toolbar .btn-secondary, .import-file-label { flex: 1 1 auto; justify-content: center; }
