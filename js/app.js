@@ -73,6 +73,12 @@ const WORKFLOW_EXTRA_LABELS = {
   wawancara: 'Tanggal wawancara',
   kandidat: 'Daftar kandidat lulus',
 };
+const INTERVIEW_TIMEZONES = [
+  { code: 'WIB', offsetMinutes: 7 * 60 },
+  { code: 'WITA', offsetMinutes: 8 * 60 },
+  { code: 'JST', offsetMinutes: 9 * 60 },
+];
+const INTERVIEW_ZONE_OFFSETS = Object.fromEntries(INTERVIEW_TIMEZONES.map((z) => [z.code, z.offsetMinutes]));
 const DEFAULT_PROJECT_WORKFLOW_TEMPLATE = [
   // Rekrutmen (7)
   { id: 'wf_to_turun', stage: 'Rekrutmen', group: '', key: 'to_turun', label: 'TO Turun', extraType: 'none', onlyFor: [], hint: 'TO belum turun, konfirmasi ke Kumiai.', hintAlt: '', warning: '' },
@@ -2944,6 +2950,8 @@ function normalizeProjectWorkflowStep(step) {
     notes: String(step.notes || ''),
     deadline: String(step.deadline || ''),
     interviewDate: String(step.interviewDate || ''),
+    interviewAt: String(step.interviewAt || ''),
+    interviewTimezone: normalizeInterviewTimezone(step.interviewTimezone),
     candidates,
   };
 }
@@ -3135,6 +3143,86 @@ function getStepById(project, stepId) {
   return project.workflow.find((s) => s.id === stepId) || null;
 }
 
+function normalizeInterviewTimezone(zone) {
+  return Object.prototype.hasOwnProperty.call(INTERVIEW_ZONE_OFFSETS, zone) ? zone : 'WIB';
+}
+
+function isValidISODateOnly(value) {
+  const str = String(value || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+  const [y, m, d] = str.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function isValidClockTime(value) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''));
+}
+
+// WIB = UTC+7, WITA = UTC+8, JST = UTC+9 (all fixed offsets, no DST).
+function composeInterviewAt(dateStr, timeStr, zone = 'WIB') {
+  if (!isValidISODateOnly(dateStr) || !isValidClockTime(timeStr)) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const offset = INTERVIEW_ZONE_OFFSETS[normalizeInterviewTimezone(zone)];
+  const dt = new Date(Date.UTC(y, m - 1, d, hh, mm) - offset * 60000);
+  return Number.isNaN(dt.getTime()) ? '' : dt.toISOString();
+}
+
+function getInterviewZoneParts(interviewAt, zone = 'WIB') {
+  const dt = new Date(interviewAt || '');
+  if (Number.isNaN(dt.getTime())) return { date: '', time: '' };
+  const shifted = new Date(dt.getTime() + INTERVIEW_ZONE_OFFSETS[normalizeInterviewTimezone(zone)] * 60000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    date: `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`,
+    time: `${pad(shifted.getUTCHours())}:${pad(shifted.getUTCMinutes())}`,
+  };
+}
+
+function getInterviewSchedule(step) {
+  const safeStep = step || {};
+  const at = safeStep.interviewAt ? getInterviewZoneParts(safeStep.interviewAt, 'WIB') : null;
+  const hasTime = !!(at && at.date);
+  const date = isValidISODateOnly(safeStep.interviewDate) ? safeStep.interviewDate : (hasTime ? at.date : '');
+  const zones = {};
+  for (const tz of INTERVIEW_TIMEZONES) {
+    zones[tz.code] = hasTime ? getInterviewZoneParts(safeStep.interviewAt, tz.code) : { date, time: '' };
+  }
+  return {
+    date,
+    hasTime,
+    primaryZone: normalizeInterviewTimezone(safeStep.interviewTimezone),
+    zones,
+  };
+}
+
+function formatInterviewTimes(step) {
+  const sched = getInterviewSchedule(step);
+  if (!sched.hasTime || !sched.date) return '';
+  return INTERVIEW_TIMEZONES.map((tz) => {
+    const z = sched.zones[tz.code];
+    if (!z.time) return '';
+    const dayNote = z.date !== sched.date ? ` (${fmtDate(z.date)})` : '';
+    return `${z.time} ${tz.code}${dayNote}`;
+  }).filter(Boolean).join(' / ');
+}
+
+function formatInterviewSchedule(step) {
+  const sched = getInterviewSchedule(step);
+  if (!sched.date) return '';
+  const dateLabel = fmtDate(sched.date);
+  const times = formatInterviewTimes(step);
+  return times ? `${dateLabel} · ${times}` : dateLabel;
+}
+
+function getInterviewDayOffsetNote(sched, zone) {
+  if (!sched || !sched.hasTime || !sched.date) return '';
+  const z = sched.zones[zone];
+  if (!z || !z.date || z.date === sched.date) return '';
+  return fmtDate(z.date);
+}
+
 function buildWorkflowForProject(project) {
   const template = getProjectWorkflowTemplate();
   const type = getRecruitmentType(project);
@@ -3156,6 +3244,8 @@ function buildWorkflowForProject(project) {
     notes: '',
     deadline: '',
     interviewDate: '',
+    interviewAt: '',
+    interviewTimezone: 'WIB',
     candidates: [],
   }));
   const toStep = steps.find((s) => s.key === 'to_turun');
@@ -3337,7 +3427,7 @@ function getStepSummaryExtra(project, step) {
     case 'resi': return val ? `Resi: ${val}` : '';
     case 'kontrak': return project.departureDate ? `Berangkat: ${fmtDate(project.departureDate)}` : '';
     case 'deadline': return step.deadline ? `Deadline: ${fmtDate(step.deadline)}` : '';
-    case 'wawancara': return step.interviewDate ? `Wawancara: ${fmtDate(step.interviewDate)}` : '';
+    case 'wawancara': return step.interviewDate ? `Wawancara: ${formatInterviewSchedule(step)}` : '';
     case 'kandidat': {
       const n = (step.candidates || []).length;
       return n ? `${n} kandidat lulus` : '';
@@ -3530,10 +3620,11 @@ function getStepHint(step, project) {
   if (step.extraType === 'wawancara') {
     const base = step.hint || fallback;
     if (!step.interviewDate) return base;
+    const schedule = formatInterviewSchedule(step);
     const d = getDeadlineInfo(step.interviewDate);
-    if (d.level === 'overdue') return `Jadwal wawancara sudah lewat (${fmtDate(step.interviewDate)}). Cek hasil wawancara.`;
-    if (d.daysLeft === 0) return `Wawancara dijadwalkan hari ini (${fmtDate(step.interviewDate)}).`;
-    return `${base} Jadwal wawancara: ${fmtDate(step.interviewDate)} (${d.label}).`;
+    if (d.level === 'overdue') return `Jadwal wawancara sudah lewat (${schedule}). Cek hasil wawancara.`;
+    if (d.daysLeft === 0) return `Wawancara dijadwalkan hari ini (${schedule}).`;
+    return `${base} Jadwal wawancara: ${schedule} (${d.label}).`;
   }
   if (step.extraType === 'kandidat') {
     const n = (step.candidates || []).length;
@@ -3894,10 +3985,30 @@ function renderProjectStepHTML(p, step, applicable, simWarn) {
     extra = `<div class="pt-field"><label>Deadline kirim data</label><input type="date" class="input pt-input" data-pt-deadline="${escapeAttr(step.id)}" value="${escapeAttr(step.deadline || '')}"></div>`;
     if (step.deadline) extraBadge = deadlineBadgeHTML(step.deadline);
   } else if (step.extraType === 'wawancara') {
-    extra = `<div class="pt-field"><label>Tanggal wawancara</label><input type="date" class="input pt-input" data-pt-interview="${escapeAttr(step.id)}" value="${escapeAttr(step.interviewDate || '')}"></div>`;
-    if (step.interviewDate) {
-      const d = getDeadlineInfo(step.interviewDate);
-      extraBadge = `<span class="pt-interview-badge ${d.level}" title="Jadwal wawancara">Wawancara: ${escapeHTML(fmtDate(step.interviewDate))}</span>`;
+    const sched = getInterviewSchedule(step);
+    const iDate = sched.date;
+    const timeFields = INTERVIEW_TIMEZONES.map((tz) => {
+      const z = sched.zones[tz.code] || { date: '', time: '' };
+      const dayNote = getInterviewDayOffsetNote(sched, tz.code);
+      return `<div class="pt-field pt-interview-time-field">
+        <label>Jam ${tz.code}</label>
+        <input type="time" class="input pt-input" data-pt-interview-time="${tz.code}" data-pt-interview-step="${escapeAttr(step.id)}" value="${escapeAttr(z.time || '')}" aria-label="Jam wawancara ${tz.code}" ${iDate ? '' : 'disabled'}>
+        ${dayNote ? `<span class="pt-interview-day-offset">${escapeHTML(dayNote)}</span>` : ''}
+      </div>`;
+    }).join('');
+    const interviewHint = iDate
+      ? 'Cukup isi salah satu jam WIB/WITA/JST, zona lain menyesuaikan otomatis.'
+      : 'Isi tanggal wawancara dulu, lalu cukup isi salah satu jam WIB/WITA/JST; zona lain menyesuaikan otomatis.';
+    extra = `<div class="pt-interview-section">
+      <div class="pt-interview-fields">
+        <div class="pt-field"><label>Tanggal wawancara</label><input type="date" class="input pt-input" data-pt-interview="${escapeAttr(step.id)}" value="${escapeAttr(iDate)}" aria-label="Tanggal wawancara"></div>
+        ${timeFields}
+      </div>
+      <div class="pt-interview-hint">${interviewHint}</div>
+    </div>`;
+    if (sched.date) {
+      const d = getDeadlineInfo(sched.date);
+      extraBadge = `<span class="pt-interview-badge ${d.level}" title="Jadwal wawancara">Wawancara: ${escapeHTML(formatInterviewSchedule(step))}</span>`;
     }
   }
 
@@ -4434,7 +4545,33 @@ async function onDetailModalChange(e) {
     if (!p) return;
     const step = getStepById(p, interviewEl.getAttribute('data-pt-interview'));
     if (!step) return;
-    step.interviewDate = interviewEl.value || '';
+    const nextDate = interviewEl.value || '';
+    step.interviewDate = isValidISODateOnly(nextDate) ? nextDate : '';
+    if (!step.interviewDate) {
+      step.interviewAt = '';
+    } else if (step.interviewAt) {
+      const zone = normalizeInterviewTimezone(step.interviewTimezone);
+      const current = getInterviewZoneParts(step.interviewAt, zone);
+      step.interviewAt = current.time ? composeInterviewAt(step.interviewDate, current.time, zone) : '';
+    }
+    await persistProjectChange(p);
+    return;
+  }
+  const interviewTimeEl = e.target.closest('[data-pt-interview-time]');
+  if (interviewTimeEl) {
+    const p = getProject(state._openProjectId);
+    if (!p) return;
+    const step = getStepById(p, interviewTimeEl.getAttribute('data-pt-interview-step'));
+    if (!step) return;
+    const zone = normalizeInterviewTimezone(interviewTimeEl.getAttribute('data-pt-interview-time'));
+    const time = interviewTimeEl.value || '';
+    const date = isValidISODateOnly(step.interviewDate) ? step.interviewDate : '';
+    if (!time || !date) {
+      step.interviewAt = '';
+    } else {
+      step.interviewTimezone = zone;
+      step.interviewAt = composeInterviewAt(date, time, zone);
+    }
     await persistProjectChange(p);
     return;
   }

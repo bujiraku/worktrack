@@ -932,6 +932,12 @@ body.dark .pt-step.done { border-color: #1f513f; }
 .pt-input { height: 32px; font-size: 0.78rem; padding: 0 8px; min-width: 0; }
 .pt-step-controls .pt-field .pt-input[type="date"] { width: 136px; }
 .pt-step-controls .pt-field select.pt-input, .pt-step-controls .pt-field input[type="text"].pt-input { width: 152px; }
+.pt-interview-section { display: flex; flex-direction: column; gap: 5px; flex: 1 1 100%; min-width: 0; }
+.pt-interview-fields { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.pt-step-controls .pt-interview-time-field .pt-input[type="time"] { width: 118px; }
+.pt-interview-day-offset { font-size: 0.68rem; line-height: 1.3; color: var(--text-muted); font-weight: 600; }
+.pt-interview-time-field .pt-input:disabled { opacity: 0.55; cursor: not-allowed; }
+.pt-interview-hint { font-size: 0.72rem; line-height: 1.4; color: var(--text-muted); }
 .pt-step-notes-row { flex: 1 1 100%; }
 .pt-notes-input { width: 100%; height: 32px; font-size: 0.78rem; }
 /* Collapsible completed steps */
@@ -959,6 +965,7 @@ body.dark .pt-step.deadline-overdue { background: #321416; }
   font-size: 0.72rem; font-weight: 700; line-height: 1.45; white-space: nowrap;
   background: var(--bg-muted); color: var(--text-muted); border: 1px solid var(--border-light);
 }
+.pt-interview-badge { white-space: normal; }
 .pt-deadline-badge.soon, .pt-deadline-chip.soon, .pt-interview-badge.soon { background: #fef3c7; color: #b45309; border-color: #fcd34d; }
 .pt-deadline-badge.urgent, .pt-deadline-chip.urgent, .pt-interview-badge.urgent { background: #ffedd5; color: #c2410c; border-color: #fdba74; }
 .pt-deadline-badge.overdue, .pt-deadline-chip.overdue, .pt-interview-badge.overdue { background: #fee2e2; color: #b91c1c; border-color: #fecaca; }
