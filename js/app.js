@@ -158,7 +158,7 @@ const state = {
   taskFilters: { search: '', status: 'active', priority: 'all', category: 'all', project: 'all', sort: 'dueDate' },
   taskSelection: new Set(),
   followupFilters: { search: '', status: 'active', type: 'all' },
-  projectFilters: { search: '', status: 'active', recruitmentType: 'all', stage: 'all', sort: 'priority' },
+  projectFilters: { search: '', status: 'active', recruitmentType: 'all', stage: 'all', sort: 'urgent', quick: 'all', view: 'list' },
   documentFilters: { search: '', status: 'all', type: 'all' },
   studentFilters: { search: '', company: 'all', stage: 'all', status: 'all' },
   archiveSearch: '',
@@ -471,6 +471,21 @@ function bindEvents() {
   document.getElementById('projectFilterRecruitment')?.addEventListener('change', (e) => { state.projectFilters.recruitmentType = e.target.value; saveProjectFilterPrefs(); renderProjects(); });
   document.getElementById('projectFilterStage')?.addEventListener('change', (e) => { state.projectFilters.stage = e.target.value; saveProjectFilterPrefs(); renderProjects(); });
   document.getElementById('projectSort')?.addEventListener('change', (e) => { state.projectFilters.sort = e.target.value; saveProjectFilterPrefs(); renderProjects(); });
+  document.getElementById('projectQuickFilters')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-project-quick]');
+    if (!btn) return;
+    state.projectFilters.quick = btn.getAttribute('data-project-quick') || 'all';
+    saveProjectFilterPrefs();
+    renderProjects();
+  });
+  document.getElementById('projectViewToggle')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-project-view]');
+    if (!btn) return;
+    state.projectFilters.view = btn.getAttribute('data-project-view') || 'list';
+    saveProjectFilterPrefs();
+    renderProjects();
+  });
+  document.getElementById('btnResetProjectFilters')?.addEventListener('click', resetProjectFilters);
   document.getElementById('projectRecruitmentType')?.addEventListener('change', updateProjectNamePreview);
   document.getElementById('projectCompanyName')?.addEventListener('input', updateProjectNamePreview);
   document.getElementById('projectToDate')?.addEventListener('change', updateProjectNamePreview);
@@ -1618,6 +1633,7 @@ function onMainContentClick(e) {
   const openProject = e.target.closest('[data-open-project]');
   if (openProject) { openProjectDetail(openProject.getAttribute('data-open-project')); return; }
   if (e.target.closest('[data-new-project]')) { openProjectModal(); return; }
+  if (e.target.closest('[data-reset-project-filters]')) { resetProjectFilters(); return; }
 
   const wfUp = e.target.closest('[data-wf-up]');
   if (wfUp) { moveWorkflowStep(Number(wfUp.getAttribute('data-wf-up')), -1); return; }
@@ -3694,6 +3710,84 @@ function getProjectWorkflowInfo(project) {
   return { hasWorkflow: true, pct, done, total, nextStep, statusText, hint, currentStage, stageCounts, staleDays, applicable };
 }
 
+const PROJECT_DUE_KIND_ORDER = { project_due: 0, deadline: 1, interview: 2, sim: 3, departure: 4 };
+
+function isProjectOpen(project) {
+  return !!project && project.status !== 'Completed' && project.status !== 'Cancelled';
+}
+
+/* Single source of truth for the Project Track urgency queue.
+   Dates mirror the calendar/dashboard helpers: project target, workflow deadline,
+   interview, SIM deadline, and departure date. */
+function getProjectAttentionData(project, info = getProjectWorkflowInfo(project)) {
+  const open = isProjectOpen(project);
+  const staleDays = info && Number.isFinite(info.staleDays) ? info.staleDays : 0;
+  const stale = open && staleDays > 7;
+  let nextDue = null;
+  if (open) {
+    const candidates = [];
+    const addCandidate = (date, kind, label) => {
+      const deadline = getDeadlineInfo(date);
+      const parsed = parseDateInput(date);
+      if (!deadline.has || !parsed) return;
+      candidates.push({
+        date: toISODate(parsed),
+        kind,
+        label,
+        daysLeft: deadline.daysLeft,
+        level: deadline.level,
+        info: deadline,
+      });
+    };
+    if (project.dueDate) addCandidate(project.dueDate, 'project_due', 'Target selesai');
+    const type = getRecruitmentType(project);
+    const wf = Array.isArray(project.workflow) ? project.workflow : [];
+    for (const step of wf) {
+      if (!step || step.done || !isStepApplicable(step, type)) continue;
+      if (step.extraType === 'deadline' && step.deadline) addCandidate(step.deadline, 'deadline', step.label || 'Deadline');
+      else if (step.extraType === 'wawancara' && step.interviewDate) addCandidate(step.interviewDate, 'interview', step.label || 'Wawancara');
+    }
+    const sim = getSimWarning(project);
+    if (sim.show && sim.deadline) addCandidate(sim.deadline, 'sim', 'Deadline SIM');
+    const dep = getProjectDepartureDate(project);
+    if (dep) addCandidate(dep, 'departure', 'Keberangkatan');
+    candidates.sort((a, b) => {
+      const cmp = a.date.localeCompare(b.date);
+      if (cmp !== 0) return cmp;
+      return (PROJECT_DUE_KIND_ORDER[a.kind] || 0) - (PROJECT_DUE_KIND_ORDER[b.kind] || 0);
+    });
+    nextDue = candidates[0] || null;
+  }
+  const overdue = !!(nextDue && nextDue.daysLeft < 0);
+  const soon = !!(nextDue && nextDue.daysLeft >= 0 && nextDue.daysLeft <= 7);
+  const attention = open && (overdue || soon || stale);
+  let rank = 5;
+  if (open) {
+    if (overdue) rank = 0;
+    else if (soon && nextDue.daysLeft <= 2) rank = 1;
+    else if (soon) rank = 2;
+    else if (stale) rank = 3;
+    else rank = 4;
+  }
+  const level = overdue ? 'overdue' : (soon ? 'soon' : (stale ? 'stale' : 'normal'));
+  return { open, staleDays, stale, nextDue, overdue, soon, attention, rank, level };
+}
+
+function projectMatchesQuickFilter(attention, quick) {
+  if (!quick || quick === 'all') return true;
+  if (quick === 'attention') return !!attention.attention;
+  if (quick === 'overdue') return !!attention.overdue;
+  if (quick === 'soon') return !!attention.soon;
+  if (quick === 'stale') return !!attention.stale;
+  return true;
+}
+
+function formatProjectUpdateAge(days) {
+  if (!days) return 'Hari ini';
+  if (days === 1) return '1 hari lalu';
+  return `${days} hari lalu`;
+}
+
 function getProjectActionItems() {
   const items = [];
   for (const p of state.projects) {
@@ -4603,11 +4697,14 @@ const PROJECT_FILTER_PREFS_KEY = 'worktrack_project_filters_v1';
 function saveProjectFilterPrefs() {
   try {
     localStorage.setItem(PROJECT_FILTER_PREFS_KEY, JSON.stringify({
+      version: 2,
       search: state.projectFilters.search || '',
       status: state.projectFilters.status || 'active',
       recruitmentType: state.projectFilters.recruitmentType || 'all',
       stage: state.projectFilters.stage || 'all',
-      sort: state.projectFilters.sort || 'priority',
+      sort: state.projectFilters.sort || 'urgent',
+      quick: state.projectFilters.quick || 'all',
+      view: state.projectFilters.view || 'list',
     }));
   } catch {}
 }
@@ -4621,13 +4718,32 @@ function loadProjectFilterPrefs() {
     const allowedStatus = ['active', 'all', 'Planning', 'Active', 'On Hold', 'Completed', 'Cancelled'];
     const allowedType = ['all', ...RECRUITMENT_TYPES];
     const allowedStage = ['all', 'Rekrutmen', 'Dokumen', 'Penerbangan', 'selesai', 'belum_alur'];
-    const allowedSort = ['priority', 'toDate', 'dueDate', 'progress', 'updatedAt', 'name'];
+    const allowedSort = ['urgent', 'priority', 'toDate', 'dueDate', 'progress', 'updatedAt', 'name'];
+    const allowedQuick = ['all', 'attention', 'overdue', 'soon', 'stale'];
+    const allowedView = ['list', 'cards'];
     if (typeof saved.search === 'string') state.projectFilters.search = saved.search;
     if (allowedStatus.includes(saved.status)) state.projectFilters.status = saved.status;
     if (allowedType.includes(saved.recruitmentType)) state.projectFilters.recruitmentType = saved.recruitmentType;
     if (allowedStage.includes(saved.stage)) state.projectFilters.stage = saved.stage;
-    if (allowedSort.includes(saved.sort)) state.projectFilters.sort = saved.sort;
+    const isLegacy = saved.version !== 2;
+    if (allowedSort.includes(saved.sort)) {
+      // Migrasi preferensi lama: urutan default lama "priority" diganti ke urutan "Mendesak".
+      state.projectFilters.sort = isLegacy && saved.sort === 'priority' ? 'urgent' : saved.sort;
+    }
+    if (!isLegacy && allowedQuick.includes(saved.quick)) state.projectFilters.quick = saved.quick;
+    if (!isLegacy && allowedView.includes(saved.view)) state.projectFilters.view = saved.view;
   } catch {}
+}
+
+function resetProjectFilters() {
+  state.projectFilters.search = '';
+  state.projectFilters.status = 'active';
+  state.projectFilters.recruitmentType = 'all';
+  state.projectFilters.stage = 'all';
+  state.projectFilters.sort = 'urgent';
+  state.projectFilters.quick = 'all';
+  saveProjectFilterPrefs();
+  renderProjects();
 }
 
 function syncProjectFilterUI() {
@@ -4637,24 +4753,163 @@ function syncProjectFilterUI() {
   setV('projectFilterStatus', state.projectFilters.status || 'active');
   setV('projectFilterRecruitment', state.projectFilters.recruitmentType || 'all');
   setV('projectFilterStage', state.projectFilters.stage || 'all');
-  setV('projectSort', state.projectFilters.sort || 'priority');
+  setV('projectSort', state.projectFilters.sort || 'urgent');
+  const quick = state.projectFilters.quick || 'all';
+  document.querySelectorAll('#projectQuickFilters [data-project-quick]').forEach((btn) => {
+    const active = btn.getAttribute('data-project-quick') === quick;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const view = state.projectFilters.view || 'list';
+  document.querySelectorAll('#projectViewToggle [data-project-view]').forEach((btn) => {
+    const active = btn.getAttribute('data-project-view') === view;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const resetBtn = document.getElementById('btnResetProjectFilters');
+  if (resetBtn) {
+    const dirty = !!state.projectFilters.search ||
+      state.projectFilters.status !== 'active' ||
+      (state.projectFilters.recruitmentType && state.projectFilters.recruitmentType !== 'all') ||
+      (state.projectFilters.stage && state.projectFilters.stage !== 'all') ||
+      quick !== 'all' ||
+      (state.projectFilters.sort || 'urgent') !== 'urgent';
+    resetBtn.hidden = !dirty;
+  }
+}
+
+function projectDueKindLabel(due) {
+  if (!due) return '';
+  if (due.kind === 'project_due') return 'Target selesai';
+  if (due.kind === 'sim') return 'Deadline SIM';
+  if (due.kind === 'departure') return 'Keberangkatan';
+  return due.label || (due.kind === 'interview' ? 'Wawancara' : 'Deadline');
+}
+
+function renderProjectDueHTML(attention) {
+  if (!attention.open) return '<span class="pt-due-none">Selesai</span>';
+  const staleNote = attention.stale
+    ? `<span class="pt-due-stale">Belum update ${attention.staleDays} hari</span>`
+    : '';
+  const due = attention.nextDue;
+  if (!due) {
+    return `<span class="pt-due-none">Tanpa tenggat</span>${staleNote}`;
+  }
+  const level = due.level || 'ok';
+  const full = `${due.info.label} · ${projectDueKindLabel(due)} ${fmtDate(due.date)}`;
+  return `<span class="pt-due-main pt-due-${escapeAttr(level)}" title="${escapeAttr(full)}">${escapeHTML(due.info.label)}</span>
+    <span class="pt-due-sub" title="${escapeAttr(full)}">${escapeHTML(projectDueKindLabel(due))} · ${escapeHTML(fmtDate(due.date))}</span>${staleNote}`;
+}
+
+function renderProjectUpdateHTML(project, info) {
+  if (!project.updatedAt) {
+    return `<span class="pt-update-age pt-muted" title="Belum ada riwayat perubahan">—</span>`;
+  }
+  const stale = info.staleDays > 7 && isProjectOpen(project);
+  const label = formatProjectUpdateAge(info.staleDays);
+  const title = `Terakhir diubah ${fmtDateTime(project.updatedAt)}`;
+  return `<span class="pt-update-age ${stale ? 'is-stale' : ''}" title="${escapeAttr(title)}">${escapeHTML(label)}</span>`;
+}
+
+function renderProjectNextStepHTML(project, info) {
+  if (!isProjectOpen(project)) {
+    return `<span class="pt-next-title pt-muted">${escapeHTML(project.status === 'Completed' ? 'Project selesai' : 'Project dibatalkan')}</span>`;
+  }
+  const title = info.nextStep ? info.nextStep.label : (info.hasWorkflow ? 'Semua langkah selesai' : 'Belum ada alur');
+  return `<span class="pt-next-title" title="${escapeAttr(title)}">${escapeHTML(title)}</span>
+    <span class="pt-next-hint" title="${escapeAttr(info.hint || '')}">${escapeHTML(info.hint || '')}</span>`;
+}
+
+function renderProjectProgressHTML(info) {
+  const pct = Math.max(0, Math.min(100, info.pct));
+  const stageText = info.hasWorkflow
+    ? `${stageLabel(info.currentStage) || 'Alur'} · ${info.pct}%`
+    : `Belum ada alur${info.total ? ` · ${info.done}/${info.total} task` : ''}`;
+  return `<div class="pt-progress-line">
+      <span class="pt-progress-text">${escapeHTML(stageText)}</span>
+    </div>
+    <div class="progress-bar pt-progress-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>`;
+}
+
+function renderProjectIdentityHTML(project, info, { compact = false } = {}) {
+  const kumiai = getProjectKumiai(project);
+  const type = getRecruitmentType(project);
+  const subParts = [type, kumiai, project.companyName].filter(Boolean);
+  const statusException = project.status && project.status !== 'Active';
+  const prio = project.priority === 'Urgent' || project.priority === 'High' ? project.priority : '';
+  const flags = [];
+  if (statusException) flags.push(`<span class="pt-mini-flag pt-flag-status">${escapeHTML(statusLabel(project.status))}</span>`);
+  if (prio) flags.push(`<span class="pt-mini-flag pt-flag-prio" title="Prioritas ${escapeAttr(priorityLabel(prio))}" aria-label="Prioritas ${escapeAttr(priorityLabel(prio))}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 21V4"/><path d="M5 5h12l-2 4 2 4H5"/></svg>${escapeHTML(priorityLabel(prio))}</span>`);
+  const stale = isProjectOpen(project) && info.staleDays > 7
+    ? `<span class="pt-stale-inline" title="Belum update ${info.staleDays} hari">${info.staleDays} hr</span>`
+    : '';
+  return `<div class="pt-proj-name-line">
+      <span class="pt-proj-name" title="${escapeAttr(project.name || '')}">${escapeHTML(project.name || '(Tanpa nama)')}</span>
+      ${flags.join('')}
+      ${compact ? '' : stale}
+    </div>
+    ${subParts.length ? `<span class="pt-proj-sub" title="${escapeAttr(subParts.join(' · '))}">${escapeHTML(subParts.join(' · '))}</span>` : ''}`;
+}
+
+function renderProjectActionsHTML(project) {
+  return `<button type="button" class="row-action-btn" data-edit-project="${escapeAttr(project.id)}" title="${escapeAttr(t('Edit'))}" aria-label="${escapeAttr(`${t('Edit')} ${project.name || ''}`)}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
+    </button>
+    <button type="button" class="row-action-btn danger" data-delete-project="${escapeAttr(project.id)}" title="${escapeAttr(t('Delete'))}" aria-label="${escapeAttr(`${t('Delete')} ${project.name || ''}`)}">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
+    </button>`;
+}
+
+function renderProjectListRow(project, info, attention) {
+  const levelClass = attention.level && attention.level !== 'normal' ? `pt-row-${attention.level}` : '';
+  return `
+    <div class="pt-row ${levelClass}" data-open-project="${escapeAttr(project.id)}" role="button" tabindex="0" aria-label="${escapeAttr(`Buka detail ${project.name || 'project'}`)}">
+      <div class="pt-col pt-col-project">${renderProjectIdentityHTML(project, info)}</div>
+      <div class="pt-col pt-col-progress">${renderProjectProgressHTML(info)}</div>
+      <div class="pt-col pt-col-next">${renderProjectNextStepHTML(project, info)}</div>
+      <div class="pt-col pt-col-due">${renderProjectDueHTML(attention)}</div>
+      <div class="pt-col pt-col-update">${renderProjectUpdateHTML(project, info)}</div>
+      <div class="pt-col pt-col-actions">${renderProjectActionsHTML(project)}</div>
+    </div>`;
+}
+
+function renderProjectCard(project, info, attention) {
+  const levelClass = attention.level && attention.level !== 'normal' ? `pt-card-${attention.level}` : '';
+  const type = getRecruitmentType(project);
+  return `
+    <div class="project-card pt-card ${levelClass}" data-open-project="${escapeAttr(project.id)}" role="button" tabindex="0">
+      <div class="pt-card-head">
+        <div class="pt-card-identity">${renderProjectIdentityHTML(project, info, { compact: true })}</div>
+        <span class="pill pt-type-pill ${type === 'TG' ? 'pill-amber' : (type === 'Ikusei Shuro' ? 'pill-violet' : 'pill-blue')}">${escapeHTML(type)}</span>
+      </div>
+      <div class="pt-card-progress">${renderProjectProgressHTML(info)}</div>
+      <div class="pt-card-next">${renderProjectNextStepHTML(project, info)}</div>
+      <div class="pt-card-due-row">
+        <div class="pt-card-due">${renderProjectDueHTML(attention)}</div>
+        <div class="pt-card-updated">${renderProjectUpdateHTML(project, info)}</div>
+      </div>
+      <div class="project-card-footer">
+        <span class="pt-card-open">Buka detail <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
+        <div class="pt-card-actions">${renderProjectActionsHTML(project)}</div>
+      </div>
+    </div>`;
 }
 
 function renderProjects() {
   syncProjectFilterUI();
-  renderProjectActionList('projectActionList', { limit: 6 });
   const container = document.getElementById('projectList');
-  let list = [...state.projects];
+  if (!container) return;
+  let base = [...state.projects];
   const q = (state.projectFilters.search || '').trim().toLowerCase();
-  if (q) list = list.filter((p) => [p.name, p.companyName, getProjectKumiai(p), p.description, getRecruitmentType(p), p.toDate].filter(Boolean).join(' ').toLowerCase().includes(q));
+  if (q) base = base.filter((p) => [p.name, p.companyName, getProjectKumiai(p), p.description, getRecruitmentType(p), p.toDate].filter(Boolean).join(' ').toLowerCase().includes(q));
   const st = state.projectFilters.status;
-  if (st === 'active') list = list.filter((p) => p.status === 'Planning' || p.status === 'Active' || p.status === 'On Hold');
-  else if (st && st !== 'all') list = list.filter((p) => p.status === st);
+  if (st === 'active') base = base.filter((p) => p.status === 'Planning' || p.status === 'Active' || p.status === 'On Hold');
+  else if (st && st !== 'all') base = base.filter((p) => p.status === st);
   const rt = state.projectFilters.recruitmentType;
-  if (rt && rt !== 'all') list = list.filter((p) => getRecruitmentType(p) === rt);
+  if (rt && rt !== 'all') base = base.filter((p) => getRecruitmentType(p) === rt);
   const stageFilter = state.projectFilters.stage;
   if (stageFilter && stageFilter !== 'all') {
-    list = list.filter((p) => {
+    base = base.filter((p) => {
       const info = getProjectWorkflowInfo(p);
       if (stageFilter === 'belum_alur') return !info.hasWorkflow && p.status !== 'Completed' && p.status !== 'Cancelled';
       if (stageFilter === 'selesai') return p.status === 'Completed' || info.currentStage === 'Selesai';
@@ -4662,97 +4917,94 @@ function renderProjects() {
     });
   }
 
-  const sortKey = state.projectFilters.sort || 'priority';
-  list.sort((a, b) => {
-    if (sortKey === 'name') return String(a.name || '').localeCompare(String(b.name || ''), 'id', { sensitivity: 'base' });
-    if (sortKey === 'toDate') {
-      const c = (a.toDate || '9999-12-31').localeCompare(b.toDate || '9999-12-31');
-      if (c !== 0) return c;
-    } else if (sortKey === 'dueDate') {
-      const c = (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
-      if (c !== 0) return c;
-    } else if (sortKey === 'progress') {
-      const c = getProjectWorkflowInfo(b).pct - getProjectWorkflowInfo(a).pct;
-      if (c !== 0) return c;
-    } else if (sortKey === 'updatedAt') {
-      const c = String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
-      if (c !== 0) return c;
-    } else {
-      const pr = priorityRank(b.priority) - priorityRank(a.priority);
-      if (pr !== 0) return pr;
-      const toCmp = (a.toDate || '9999-12-31').localeCompare(b.toDate || '9999-12-31');
-      if (toCmp !== 0) return toCmp;
-    }
-    return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+  // Enrich once: workflow info + urgency signals. Quick-filter counts are computed
+  // before the quick filter itself so chips stay stable while toggling.
+  const entries = base.map((p) => {
+    const info = getProjectWorkflowInfo(p);
+    const attention = getProjectAttentionData(p, info);
+    return { p, info, attention };
+  });
+  const quickCounts = {
+    all: entries.length,
+    attention: entries.filter((e) => e.attention.attention).length,
+    overdue: entries.filter((e) => e.attention.overdue).length,
+    soon: entries.filter((e) => e.attention.soon).length,
+    stale: entries.filter((e) => e.attention.stale).length,
+  };
+  Object.entries(quickCounts).forEach(([key, value]) => {
+    const el = document.querySelector(`#projectQuickFilters [data-quick-count="${key}"]`);
+    if (el) el.textContent = String(value);
   });
 
-  const hasFilter = !!q || st !== 'active' || (rt && rt !== 'all') || (stageFilter && stageFilter !== 'all');
-  if (!list.length) {
+  const quick = state.projectFilters.quick || 'all';
+  let entriesFiltered = entries.filter((e) => projectMatchesQuickFilter(e.attention, quick));
+  // Keep quick filter coherent when the active status filter hides closed projects, etc.
+  const sortKey = state.projectFilters.sort || 'urgent';
+  entriesFiltered.sort((a, b) => {
+    const pa = a.p, pb = b.p;
+    if (sortKey === 'name') return String(pa.name || '').localeCompare(String(pb.name || ''), 'id', { sensitivity: 'base' });
+    if (sortKey === 'toDate') {
+      const c = (pa.toDate || '9999-12-31').localeCompare(pb.toDate || '9999-12-31');
+      if (c !== 0) return c;
+    } else if (sortKey === 'dueDate') {
+      const c = (pa.dueDate || '9999-12-31').localeCompare(pb.dueDate || '9999-12-31');
+      if (c !== 0) return c;
+    } else if (sortKey === 'progress') {
+      const c = b.info.pct - a.info.pct;
+      if (c !== 0) return c;
+    } else if (sortKey === 'updatedAt') {
+      const c = String(pb.updatedAt || '').localeCompare(String(pa.updatedAt || ''));
+      if (c !== 0) return c;
+    } else if (sortKey === 'urgent') {
+      const r = a.attention.rank - b.attention.rank;
+      if (r !== 0) return r;
+      const ad = a.attention.nextDue ? a.attention.nextDue.date : '9999-12-31';
+      const bd = b.attention.nextDue ? b.attention.nextDue.date : '9999-12-31';
+      const dc = ad.localeCompare(bd);
+      if (dc !== 0) return dc;
+      const pr = priorityRank(pb.priority) - priorityRank(pa.priority);
+      if (pr !== 0) return pr;
+      const uc = String(pb.updatedAt || '').localeCompare(String(pa.updatedAt || ''));
+      if (uc !== 0) return uc;
+      return String(pa.name || '').localeCompare(String(pb.name || ''), 'id', { sensitivity: 'base' });
+    } else {
+      const pr = priorityRank(pb.priority) - priorityRank(pa.priority);
+      if (pr !== 0) return pr;
+      const toCmp = (pa.toDate || '9999-12-31').localeCompare(pb.toDate || '9999-12-31');
+      if (toCmp !== 0) return toCmp;
+    }
+    return (pa.dueDate || '9999-12-31').localeCompare(pb.dueDate || '9999-12-31');
+  });
+
+  const hasFilter = !!q || st !== 'active' || (rt && rt !== 'all') || (stageFilter && stageFilter !== 'all') || quick !== 'all';
+  if (!entriesFiltered.length) {
     container.innerHTML = `
-      <div class="empty-state" style="grid-column:1/-1;">
+      <div class="empty-state">
         <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></div>
         <h3>${hasFilter ? 'Tidak ada project yang cocok' : 'Belum ada project'}</h3>
-        <p>${hasFilter ? 'Coba ubah filter atau kata pencarian.' : 'Buat project pertama untuk mulai melacak alur rekrutmen sampai penerbangan.'}</p>
-        ${hasFilter ? '' : '<button class="btn-primary" data-new-project>+ Proyek baru</button>'}
+        <p>${hasFilter ? 'Coba ubah filter, chip perhatian, atau kata pencarian.' : 'Buat project pertama untuk mulai melacak alur rekrutmen sampai penerbangan.'}</p>
+        ${hasFilter ? '<button class="btn-primary" data-reset-project-filters>Reset filter</button>' : '<button class="btn-primary" data-new-project>+ Proyek baru</button>'}
       </div>`;
     return;
   }
 
-  container.innerHTML = list.map((p) => {
-    const info = getProjectWorkflowInfo(p);
-    const dep = getProjectDepartureDate(p);
-    const stale = info.staleDays > 7 ? `Belum update ${info.staleDays} hari` : '';
-    const simWarn = getSimWarning(p);
-    const showSimFlag = simWarn.show && (simWarn.level === 'overdue' || simWarn.level === 'soon');
-    const pct = Math.max(0, Math.min(100, info.pct));
-    const overdue = p.dueDate && isOverdue(p.dueDate) && p.status !== 'Completed' && p.status !== 'Cancelled';
-    const deadlineChip = deadlineCardChip(p);
-    const stagePcts = getStagePctSummary(info);
-    return `
-      <div class="project-card pt-card" data-open-project="${p.id}" role="button" tabindex="0">
-        <div class="project-card-top">
-          <div style="min-width:0;">
-            <div class="pt-card-badges">
-              ${recruitmentTypePill(p)}
-              ${statusPill(p.status)}
-              ${info.currentStage ? `<span class="pill pill-slate">Tahap ${escapeHTML(stageLabel(info.currentStage))}</span>` : ''}
-            </div>
-            <div class="project-name">${escapeHTML(p.name)}</div>
-          </div>
-          ${showSimFlag ? `<span class="pt-sim-flag ${simWarn.level}" title="${escapeAttr(simWarn.level === 'overdue' ? 'Deadline SIM sudah lewat' : 'Deadline SIM dekat')}">SIM</span>` : ''}
+  const view = state.projectFilters.view === 'cards' ? 'cards' : 'list';
+  if (view === 'cards') {
+    container.innerHTML = `<div class="project-grid">${entriesFiltered.map(({ p, info, attention }) => renderProjectCard(p, info, attention)).join('')}</div>`;
+  } else {
+    container.innerHTML = `
+      <div class="pt-table" role="table" aria-label="Daftar project">
+        <div class="pt-thead" role="row">
+          <span class="pt-col pt-col-project" role="columnheader">Project</span>
+          <span class="pt-col pt-col-progress" role="columnheader">Tahap / progres</span>
+          <span class="pt-col pt-col-next" role="columnheader">Langkah berikutnya</span>
+          <span class="pt-col pt-col-due" role="columnheader">Tenggat</span>
+          <span class="pt-col pt-col-update" role="columnheader">Update</span>
+          <span class="pt-col pt-col-actions" role="columnheader"><span class="sr-only">Aksi</span></span>
         </div>
-        <div class="project-meta">
-          ${dep ? `<span>Berangkat: ${escapeHTML(fmtDate(dep))}</span>` : ''}
-          ${p.dueDate ? `<span class="${overdue ? 'meta-overdue' : ''}">Deadline project: ${escapeHTML(fmtDate(p.dueDate))}${overdue ? ' (terlambat)' : ''}</span>` : ''}
-          ${stale ? `<span class="pt-stale">${escapeHTML(stale)}</span>` : ''}
-        </div>
-        ${deadlineChip ? `<div class="pt-card-deadline-row">${deadlineChip}</div>` : ''}
-        <div class="project-progress">
-          <div class="project-progress-header">
-            <span>${info.hasWorkflow ? `${info.done}/${info.total} langkah berlaku` : `${info.done}/${info.total} task`}</span>
-            <strong>${info.pct}%</strong>
-          </div>
-          <div class="progress-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
-          <div class="pt-card-status">${escapeHTML(info.statusText)}</div>
-          ${stagePcts ? `<div class="pt-card-stage-pcts">${escapeHTML(stagePcts)}</div>` : ''}
-        </div>
-        <div class="pt-card-hint">
-          <span class="pt-card-hint-label">Perlu dilakukan / dicek</span>
-          <div>${escapeHTML(info.hint)}</div>
-        </div>
-        <div class="project-card-footer">
-          <span class="pt-card-open">Buka detail <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
-          <div style="display:flex;gap:4px;">
-            <button class="row-action-btn" data-edit-project="${p.id}" title="${escapeAttr(t('Edit'))}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5Z"/></svg>
-            </button>
-            <button class="row-action-btn danger" data-delete-project="${p.id}" title="${escapeAttr(t('Delete'))}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M8 6V4h8v2M7 6l1 14h8l1-14"/></svg>
-            </button>
-          </div>
-        </div>
+        ${entriesFiltered.map(({ p, info, attention }) => renderProjectListRow(p, info, attention)).join('')}
       </div>`;
-  }).join('');
+  }
 }
 
 function openProjectModal(id = null) {

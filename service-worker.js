@@ -1,5 +1,5 @@
 ﻿/* WorkTrack Service Worker */
-const CACHE_NAME = 'worktrack-shell-v15';
+const CACHE_NAME = 'worktrack-shell-v16';
 const APP_SHELL = [
   './',
   './index.html',

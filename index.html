@@ -532,25 +532,34 @@
               </button>
             </div>
           </div>
-          <div class="panel pt-hero-panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">Perlu dilakukan / dicek</h2>
-                <p class="panel-subtitle">Project aktif yang menunggu langkah berikutnya — klik untuk membuka alur project</p>
-              </div>
-              <span class="pill pill-amber" id="projectActionCount">0</span>
-            </div>
-            <div class="panel-body" id="projectActionList">
-              <div class="empty-state small"><p>Belum ada project aktif yang perlu dicek.</p></div>
-            </div>
+          <div class="pt-quick-bar" id="projectQuickFilters" role="group" aria-label="Filter cepat project">
+            <button type="button" class="pt-quick-chip active" data-project-quick="all" aria-pressed="true">Semua <span class="pt-quick-count" data-quick-count="all">0</span></button>
+            <button type="button" class="pt-quick-chip pt-quick-attention" data-project-quick="attention" aria-pressed="false" title="Terlambat, tenggat ≤7 hari, atau belum update lebih dari 7 hari">Perlu perhatian <span class="pt-quick-count" data-quick-count="attention">0</span></button>
+            <button type="button" class="pt-quick-chip pt-quick-danger" data-project-quick="overdue" aria-pressed="false">Terlambat <span class="pt-quick-count" data-quick-count="overdue">0</span></button>
+            <button type="button" class="pt-quick-chip pt-quick-warn" data-project-quick="soon" aria-pressed="false">≤7 hari <span class="pt-quick-count" data-quick-count="soon">0</span></button>
+            <button type="button" class="pt-quick-chip pt-quick-stale" data-project-quick="stale" aria-pressed="false">Belum update <span class="pt-quick-count" data-quick-count="stale">0</span></button>
           </div>
-          <div class="filters-bar">
-            <div class="filters-left">
-              <div class="search-inline">
+          <div class="filters-bar pt-toolbar">
+            <div class="filters-left pt-toolbar-filters">
+              <div class="search-inline pt-search">
                 <span class="search-inline-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
-                <input type="search" id="projectSearch" class="input" placeholder="Cari project, perusahaan, TO...">
+                <input type="search" id="projectSearch" class="input" placeholder="Cari project, Kumiai, perusahaan, TO..." aria-label="Cari project">
               </div>
-              <select id="projectFilterStatus" class="input input-select">
+              <select id="projectFilterRecruitment" class="input input-select pt-select" aria-label="Filter jenis rekrutmen">
+                <option value="all">Semua jenis rekrutmen</option>
+                <option value="Magang">Magang</option>
+                <option value="Ikusei Shuro">Ikusei Shuro</option>
+                <option value="TG">TG</option>
+              </select>
+              <select id="projectFilterStage" class="input input-select pt-select" aria-label="Filter tahap saat ini">
+                <option value="all">Semua tahap</option>
+                <option value="Rekrutmen">Rekrutmen</option>
+                <option value="Dokumen">Dokumen</option>
+                <option value="Penerbangan">Penerbangan</option>
+                <option value="selesai">Selesai</option>
+                <option value="belum_alur">Belum ada alur</option>
+              </select>
+              <select id="projectFilterStatus" class="input input-select pt-select" aria-label="Filter status project">
                 <option value="active">Aktif</option>
                 <option value="all">Semua status</option>
                 <option value="Planning">Planning</option>
@@ -559,23 +568,8 @@
                 <option value="Completed">Completed</option>
                 <option value="Cancelled">Cancelled</option>
               </select>
-              <select id="projectFilterRecruitment" class="input input-select" aria-label="Filter jenis rekrutmen">
-                <option value="all">Semua jenis rekrutmen</option>
-                <option value="Magang">Magang</option>
-                <option value="Ikusei Shuro">Ikusei Shuro</option>
-                <option value="TG">TG</option>
-              </select>
-              <select id="projectFilterStage" class="input input-select" aria-label="Filter tahap saat ini">
-                <option value="all">Semua tahap</option>
-                <option value="Rekrutmen">Rekrutmen</option>
-                <option value="Dokumen">Dokumen</option>
-                <option value="Penerbangan">Penerbangan</option>
-                <option value="selesai">Selesai</option>
-                <option value="belum_alur">Belum ada alur</option>
-              </select>
-            </div>
-            <div class="filters-right">
-              <select id="projectSort" class="input input-select" aria-label="Urutkan project">
+              <select id="projectSort" class="input input-select pt-select" aria-label="Urutkan project">
+                <option value="urgent">Urutkan: Mendesak</option>
                 <option value="priority">Urutkan: Prioritas</option>
                 <option value="toDate">Urutkan: Tanggal TO terdekat</option>
                 <option value="dueDate">Urutkan: Deadline terdekat</option>
@@ -583,9 +577,20 @@
                 <option value="updatedAt">Urutkan: Terakhir diubah</option>
                 <option value="name">Urutkan: Nama A–Z</option>
               </select>
+              <button type="button" class="btn-ghost btn-sm pt-reset-btn" id="btnResetProjectFilters" hidden>Reset</button>
+            </div>
+            <div class="filters-right pt-view-toggle" id="projectViewToggle" role="group" aria-label="Mode tampilan project">
+              <button type="button" class="pt-view-btn active" data-project-view="list" aria-pressed="true" title="Tampilan daftar padat">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>
+                <span>Daftar</span>
+              </button>
+              <button type="button" class="pt-view-btn" data-project-view="cards" aria-pressed="false" title="Tampilan kartu">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                <span>Kartu</span>
+              </button>
             </div>
           </div>
-          <div class="project-grid" id="projectList">
+          <div class="pt-list-wrap" id="projectList">
             <div class="empty-state">
               <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg></div>
               <h3>Belum ada project</h3>
