@@ -822,7 +822,20 @@ body.dark .pt-stale { color: #fcd34d; }
 .pt-action-hint { font-size: 0.8rem; color: var(--text); line-height: 1.45; }
 .pt-action-arrow { font-size: 1.3rem; color: var(--text-faint); flex-shrink: 0; }
 .pt-action-more { margin-top: 10px; font-size: 0.76rem; color: var(--text-muted); text-align: center; }
-.pt-type-pill { font-weight: 700; }
+.pt-type-pill { font-weight: 700; border: 1px solid transparent; }
+.pt-type-pill.pt-type-magang { background: #e0f2fe; color: #075985; border-color: #bae6fd; }
+.pt-type-pill.pt-type-tg { background: #ffedd5; color: #c2410c; border-color: #fed7aa; }
+.pt-type-pill.pt-type-ikusei { background: #ede9fe; color: #6d28d9; border-color: #ddd6fe; }
+body.dark .pt-type-pill.pt-type-magang { background: #0c2d44; color: #7dd3fc; border-color: #164e63; }
+body.dark .pt-type-pill.pt-type-tg { background: #3a2618; color: #fdba74; border-color: #7c2d12; }
+body.dark .pt-type-pill.pt-type-ikusei { background: #2a1f47; color: #c4b5fd; border-color: #4c1d95; }
+.pt-type-tag { font-weight: 700; }
+.pt-type-tag.pt-type-magang { color: #0369a1; }
+.pt-type-tag.pt-type-tg { color: #c2410c; }
+.pt-type-tag.pt-type-ikusei { color: #6d28d9; }
+body.dark .pt-type-tag.pt-type-magang { color: #7dd3fc; }
+body.dark .pt-type-tag.pt-type-tg { color: #fdba74; }
+body.dark .pt-type-tag.pt-type-ikusei { color: #c4b5fd; }
 .pt-card { gap: 12px; }
 .pt-card-open { font-size: 0.74rem; font-weight: 600; color: var(--primary); }
 .pt-card-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 7px; }

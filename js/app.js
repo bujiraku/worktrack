@@ -59,14 +59,15 @@ const RECRUITMENT_TYPES = ['Magang', 'Ikusei Shuro', 'TG'];
 const WORKFLOW_STAGES = ['Rekrutmen', 'Dokumen', 'Penerbangan'];
 const SIM_TYPES = ['SIM A', 'SIM B', 'SIM C', 'SIM Internasional'];
 const DEFAULT_SIM_WARNING = 'SIM harus sudah dibuat 3 bulan sebelum keberangkatan.';
-const PROJECT_TRACK_VERSION = 2;
-const WORKFLOW_EXTRA_TYPES = ['none', 'kontrak', 'sim', 'surat_rekomendasi', 'jpets', 'perbaikan', 'resi', 'deadline', 'wawancara', 'kandidat'];
+const PROJECT_TRACK_VERSION = 3;
+const WORKFLOW_EXTRA_TYPES = ['none', 'kontrak', 'sim', 'surat_rekomendasi', 'jpets', 'kirim_dokumen_asli', 'perbaikan', 'resi', 'deadline', 'wawancara', 'kandidat'];
 const WORKFLOW_EXTRA_LABELS = {
   none: 'Tidak ada',
   kontrak: 'Rencana keberangkatan (Kontrak Turun)',
   sim: 'Jenis SIM',
   surat_rekomendasi: 'Surat Rekomendasi (Jadi/Proses)',
   jpets: 'JPETS (Perlu/Tidak perlu)',
+  kirim_dokumen_asli: 'Kirim Dokumen Asli (Khusus TG: Perlu Kirim/Tidak Perlu)',
   perbaikan: 'Perbaikan (Ada/Tidak)',
   resi: 'Nomor resi',
   deadline: 'Deadline (tanggal)',
@@ -97,7 +98,7 @@ const DEFAULT_PROJECT_WORKFLOW_TEMPLATE = [
   { id: 'wf_double_check', stage: 'Dokumen', group: 'Pengurusan Dokumen', key: 'double_check', label: 'Double Check', extraType: 'none', onlyFor: [], hint: 'Dokumen belum di-double check, periksa kembali.', hintAlt: '', warning: '' },
   { id: 'wf_kirim_scan', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'kirim_scan', label: 'Kirim Scan', extraType: 'none', onlyFor: [], hint: 'Scan dokumen belum dikirim, segera kirim.', hintAlt: '', warning: '' },
   { id: 'wf_perbaikan', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'perbaikan', label: 'Perbaikan', extraType: 'perbaikan', onlyFor: [], hint: 'Perbaikan dokumen belum selesai, cek ke tim.', hintAlt: 'Ada perbaikan dokumen, segera lengkapi.', warning: '' },
-  { id: 'wf_kirim_dokumen_asli', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'kirim_dokumen_asli', label: 'Kirim Dokumen Asli', extraType: 'none', onlyFor: [], hint: 'Dokumen asli belum dikirim, segera kirim.', hintAlt: '', warning: '' },
+  { id: 'wf_kirim_dokumen_asli', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'kirim_dokumen_asli', label: 'Kirim Dokumen Asli', extraType: 'kirim_dokumen_asli', onlyFor: [], hint: 'Dokumen asli belum dikirim, segera kirim.', hintAlt: 'Dokumen asli tidak perlu dikirim — pastikan sudah dikonfirmasi.', warning: '' },
   { id: 'wf_kirim_resi', stage: 'Dokumen', group: 'Kirim Dokumen', key: 'kirim_resi', label: 'Kirim Resi', extraType: 'resi', onlyFor: [], hint: 'Nomor resi belum diinput, cek pengiriman.', hintAlt: '', warning: '' },
   { id: 'wf_coe_turun', stage: 'Dokumen', group: '', key: 'coe_turun', label: 'COE Turun', extraType: 'none', onlyFor: [], hint: 'COE belum turun, cek progres ke PIC.', hintAlt: '', warning: '' },
   { id: 'wf_e_ktkln', stage: 'Dokumen', group: '', key: 'e_ktkln', label: 'Pengurusan E-KTKLN', extraType: 'none', onlyFor: ['TG'], hint: 'E-KTKLN belum diurus — wajib untuk TG, segera proses.', hintAlt: '', warning: '' },
@@ -3005,6 +3006,9 @@ function migrateTemplateSteps(list) {
   setExtra('kirim_data_kandidat', 'deadline');
   setExtra('wawancara', 'wawancara');
   setExtra('pengumuman', 'kandidat');
+  setExtra('kirim_dokumen_asli', 'kirim_dokumen_asli');
+  const kirimAsliTpl = byKey('kirim_dokumen_asli');
+  if (kirimAsliTpl && !kirimAsliTpl.hintAlt) kirimAsliTpl.hintAlt = 'Dokumen asli tidak perlu dikirim — pastikan sudah dikonfirmasi.';
   const paspor = byKey('paspor');
   if (paspor) paspor.group = 'Pengurusan Dokumen';
   const jpets = byKey('jpets');
@@ -3020,9 +3024,10 @@ function migrateProjectWorkflow(workflow, { addMissing = false } = {}) {
   for (const s of steps) {
     const t = templateByKey.get(s.key);
     if (!t) continue;
-    if (['kirim_data_kandidat', 'wawancara', 'pengumuman'].includes(s.key)) s.extraType = t.extraType;
+    if (['kirim_data_kandidat', 'wawancara', 'pengumuman', 'kirim_dokumen_asli'].includes(s.key)) s.extraType = t.extraType;
     if (s.key === 'jpets' || s.key === 'paspor') s.group = t.group;
     if (!s.hint && t.hint) s.hint = t.hint;
+    if (s.key === 'kirim_dokumen_asli' && !s.hintAlt && t.hintAlt) s.hintAlt = t.hintAlt;
   }
 
   if (addMissing) {
@@ -3123,10 +3128,43 @@ async function rememberKumiaiName(name) {
   await dbPut('settings', { key: 'kumiaiList', value: list });
 }
 
+const RECRUITMENT_TYPE_CLASS = {
+  'Magang': 'pt-type-magang',
+  'TG': 'pt-type-tg',
+  'Ikusei Shuro': 'pt-type-ikusei',
+};
+
+function recruitmentTypeClass(type) {
+  return RECRUITMENT_TYPE_CLASS[type] || 'pt-type-magang';
+}
+
+function normalizeRecruitmentTypeLabel(value) {
+  const v = String(value || '').trim().toLowerCase();
+  if (v === 'tg') return 'TG';
+  if (v === 'ikusei shuro') return 'Ikusei Shuro';
+  if (v === 'magang') return 'Magang';
+  return '';
+}
+
 function recruitmentTypePill(p) {
   const type = getRecruitmentType(p);
-  const cls = type === 'TG' ? 'pill-amber' : (type === 'Ikusei Shuro' ? 'pill-violet' : 'pill-blue');
-  return `<span class="pill pt-type-pill ${cls}">${escapeHTML(type)}</span>`;
+  return `<span class="pill pt-type-pill ${recruitmentTypeClass(type)}">${escapeHTML(type)}</span>`;
+}
+
+function recruitmentTypeTagHTML(value) {
+  const text = String(value || '').trim();
+  if (!text) return '<span class="td-muted">—</span>';
+  const key = normalizeRecruitmentTypeLabel(text);
+  if (!key) return escapeHTML(text);
+  return `<span class="pt-type-tag ${recruitmentTypeClass(key)}">${escapeHTML(text)}</span>`;
+}
+
+function recruitmentTypeBadgeHTML(value) {
+  const text = String(value || '').trim();
+  if (!text) return '<span class="td-muted">—</span>';
+  const key = normalizeRecruitmentTypeLabel(text);
+  if (!key) return escapeHTML(text);
+  return `<span class="pill pt-type-pill ${recruitmentTypeClass(key)}">${escapeHTML(text)}</span>`;
 }
 
 function isStepApplicable(step, recruitmentType) {
@@ -3276,6 +3314,16 @@ function buildWorkflowForProject(project) {
       jpets.value = 'Perlu';
     }
   }
+  const kirimAsli = steps.find((s) => s.key === 'kirim_dokumen_asli' || s.extraType === 'kirim_dokumen_asli');
+  if (kirimAsli) {
+    if (type === 'TG') {
+      kirimAsli.extraType = 'kirim_dokumen_asli';
+      kirimAsli.value = 'Perlu Kirim';
+    } else {
+      kirimAsli.extraType = 'none';
+      kirimAsli.value = '';
+    }
+  }
   return steps;
 }
 
@@ -3295,6 +3343,20 @@ function syncWorkflowBasicsForProject(p, existing) {
     } else if (existing && existing.toDate && toStep.done && toStep.date === existing.toDate) {
       toStep.done = false;
       toStep.date = '';
+    }
+  }
+  const kirimAsli = p.workflow.find((s) => s.key === 'kirim_dokumen_asli' || s.extraType === 'kirim_dokumen_asli');
+  if (kirimAsli) {
+    if (type === 'TG') {
+      kirimAsli.extraType = 'kirim_dokumen_asli';
+      if (!['Perlu Kirim', 'Tidak Perlu'].includes(kirimAsli.value)) kirimAsli.value = 'Perlu Kirim';
+    } else {
+      kirimAsli.extraType = 'none';
+      if (oldType === 'TG' && kirimAsli.value === 'Tidak Perlu') {
+        kirimAsli.done = false;
+        kirimAsli.date = '';
+      }
+      kirimAsli.value = '';
     }
   }
   if (existing && oldType !== type) {
@@ -3439,6 +3501,7 @@ function getStepSummaryExtra(project, step) {
     case 'sim': return val ? `SIM: ${val}` : '';
     case 'surat_rekomendasi': return val ? `Surat Rek: ${val}` : '';
     case 'jpets': return val ? `JPETS: ${val}` : '';
+    case 'kirim_dokumen_asli': return getRecruitmentType(project) === 'TG' && val ? `Dokumen asli: ${val}` : '';
     case 'perbaikan': return val ? `Perbaikan: ${val}` : '';
     case 'resi': return val ? `Resi: ${val}` : '';
     case 'kontrak': return project.departureDate ? `Berangkat: ${fmtDate(project.departureDate)}` : '';
@@ -3665,6 +3728,7 @@ function getStepHint(step, project) {
   if (step.extraType === 'surat_rekomendasi' && step.value === 'Proses') return step.hintAlt || step.hint || fallback;
   if (step.extraType === 'perbaikan' && step.value === 'Ada') return step.hintAlt || step.hint || fallback;
   if (step.extraType === 'jpets' && step.value === 'Tidak perlu') return step.hintAlt || step.hint || fallback;
+  if (step.extraType === 'kirim_dokumen_asli' && getRecruitmentType(project) === 'TG' && step.value === 'Tidak Perlu') return step.hintAlt || step.hint || fallback;
   return step.hint || fallback;
 }
 
@@ -4068,6 +4132,9 @@ function renderProjectStepHTML(p, step, applicable, simWarn) {
   } else if (step.extraType === 'jpets') {
     const jp = val === 'Tidak perlu' ? 'Tidak perlu' : 'Perlu';
     extra = `<div class="pt-field"><label>JPETS</label><select class="input input-select pt-input" data-pt-value="${escapeAttr(step.id)}">${['Perlu', 'Tidak perlu'].map((o) => `<option value="${o}" ${jp === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
+  } else if (step.extraType === 'kirim_dokumen_asli' && getRecruitmentType(p) === 'TG') {
+    const ka = val === 'Tidak Perlu' ? 'Tidak Perlu' : 'Perlu Kirim';
+    extra = `<div class="pt-field"><label>Kirim Dokumen Asli (TG)</label><select class="input input-select pt-input" data-pt-value="${escapeAttr(step.id)}">${['Perlu Kirim', 'Tidak Perlu'].map((o) => `<option value="${o}" ${ka === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
   } else if (step.extraType === 'perbaikan') {
     const opts = ['Ada', 'Tidak'];
     extra = `<div class="pt-field"><label>Perbaikan</label><select class="input input-select pt-input" data-pt-value="${escapeAttr(step.id)}"><option value="">Belum dicek</option>${opts.map((o) => `<option value="${o}" ${val === o ? 'selected' : ''}>${o}</option>`).join('')}</select></div>`;
@@ -4606,6 +4673,13 @@ async function onDetailModalChange(e) {
         step.done = false;
         step.date = '';
       }
+    } else if (step.extraType === 'kirim_dokumen_asli' && getRecruitmentType(p) === 'TG') {
+      if (newVal === 'Tidak Perlu') {
+        if (!step.done) { step.done = true; step.date = step.date || todayISO(); }
+      } else if (newVal === 'Perlu Kirim' && oldVal === 'Tidak Perlu') {
+        step.done = false;
+        step.date = '';
+      }
     } else if (step.extraType === 'sim') {
       if (oldVal === 'Tidak perlu' && newVal !== 'Tidak perlu') {
         step.done = false;
@@ -4834,7 +4908,8 @@ function renderProjectProgressHTML(info) {
 function renderProjectIdentityHTML(project, info, { compact = false } = {}) {
   const kumiai = getProjectKumiai(project);
   const type = getRecruitmentType(project);
-  const subParts = [type, kumiai, project.companyName].filter(Boolean);
+  const detailParts = [kumiai, project.companyName].filter(Boolean);
+  const subParts = [type, ...detailParts];
   const statusException = project.status && project.status !== 'Active';
   const prio = project.priority === 'Urgent' || project.priority === 'High' ? project.priority : '';
   const flags = [];
@@ -4848,7 +4923,7 @@ function renderProjectIdentityHTML(project, info, { compact = false } = {}) {
       ${flags.join('')}
       ${compact ? '' : stale}
     </div>
-    ${subParts.length ? `<span class="pt-proj-sub" title="${escapeAttr(subParts.join(' · '))}">${escapeHTML(subParts.join(' · '))}</span>` : ''}`;
+    <span class="pt-proj-sub" title="${escapeAttr(subParts.join(' · '))}"><span class="pt-type-tag ${recruitmentTypeClass(type)}">${escapeHTML(type)}</span>${detailParts.length ? ` · ${escapeHTML(detailParts.join(' · '))}` : ''}</span>`;
 }
 
 function renderProjectActionsHTML(project) {
@@ -4875,12 +4950,11 @@ function renderProjectListRow(project, info, attention) {
 
 function renderProjectCard(project, info, attention) {
   const levelClass = attention.level && attention.level !== 'normal' ? `pt-card-${attention.level}` : '';
-  const type = getRecruitmentType(project);
   return `
     <div class="project-card pt-card ${levelClass}" data-open-project="${escapeAttr(project.id)}" role="button" tabindex="0">
       <div class="pt-card-head">
         <div class="pt-card-identity">${renderProjectIdentityHTML(project, info, { compact: true })}</div>
-        <span class="pill pt-type-pill ${type === 'TG' ? 'pill-amber' : (type === 'Ikusei Shuro' ? 'pill-violet' : 'pill-blue')}">${escapeHTML(type)}</span>
+        ${recruitmentTypePill(project)}
       </div>
       <div class="pt-card-progress">${renderProjectProgressHTML(info)}</div>
       <div class="pt-card-next">${renderProjectNextStepHTML(project, info)}</div>
@@ -5398,7 +5472,7 @@ function renderStudents() {
       <td><span class="table-link" data-open-student="${s.id}">${escapeHTML(s.name)}</span>${origin ? `<div class="td-sub">${escapeHTML(origin)}</div>` : ''}</td>
       <td class="td-muted">${escapeHTML(s.internalCode || '—')}</td>
       <td class="td-muted">${escapeHTML(s.companyName || '—')}</td>
-      <td class="td-muted">${escapeHTML(s.programType || '—')}</td>
+      <td class="td-muted">${recruitmentTypeBadgeHTML(s.programType)}</td>
       <td>${s.currentStage ? `<span class="pill pill-slate">${escapeHTML(stageLabel(s.currentStage))}</span>` : '<span class="td-muted">—</span>'}</td>
       <td>${statusPill(s.status || 'Active')}</td>
       <td class="td-actions">
@@ -5559,7 +5633,7 @@ function openStudentDetail(id) {
       <div class="detail-grid">
         <div><span class="detail-field-label">${escapeHTML(t('Company'))}</span><div class="detail-field-value">${escapeHTML(s.companyName || '—')}</div></div>
         <div><span class="detail-field-label">${escapeHTML(t('Status'))}</span><div class="detail-field-value">${statusPill(s.status || 'Active')}</div></div>
-        <div><span class="detail-field-label">${escapeHTML(t('Program'))}</span><div class="detail-field-value">${escapeHTML(s.programType || '—')}</div></div>
+        <div><span class="detail-field-label">${escapeHTML(t('Program'))}</span><div class="detail-field-value">${recruitmentTypeBadgeHTML(s.programType)}</div></div>
         <div><span class="detail-field-label">${escapeHTML(t('Job category'))}</span><div class="detail-field-value">${escapeHTML(s.jobCategory || '—')}</div></div>
         <div style="grid-column:1/-1;"><span class="detail-field-label">${escapeHTML(t('Current stage'))}</span><div class="detail-field-value">${s.currentStage ? `<span class="pill pill-blue">${escapeHTML(stageLabel(s.currentStage))}</span>` : '—'}</div></div>
       </div>
