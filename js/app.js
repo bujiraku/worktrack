@@ -161,9 +161,9 @@ const state = {
   taskView: 'list',
   taskFilters: { search: '', status: 'active', priority: 'all', category: 'all', project: 'all', sort: 'dueDate' },
   taskSelection: new Set(),
-  followupFilters: { search: '', status: 'active', type: 'all' },
+  followupFilters: { search: '', status: 'active', type: 'all', quick: 'all' },
   projectFilters: { search: '', status: 'active', recruitmentType: 'all', stage: 'all', sort: 'urgent', quick: 'all', view: 'list' },
-  documentFilters: { search: '', status: 'all', type: 'all' },
+  documentFilters: { search: '', status: 'all', type: 'all', quick: 'all' },
   studentFilters: { search: '', company: 'all', stage: 'all', status: 'all' },
   archiveSearch: '',
   activityFilters: { type: 'all', date: '' },
@@ -449,6 +449,14 @@ function bindEvents() {
   document.getElementById('taskFilterCategory').addEventListener('change', (e) => { state.taskFilters.category = e.target.value; renderTasks(); });
   document.getElementById('taskFilterProject').addEventListener('change', (e) => { state.taskFilters.project = e.target.value; renderTasks(); });
   document.getElementById('taskSort').addEventListener('change', (e) => { state.taskFilters.sort = e.target.value; renderTasks(); });
+  document.getElementById('taskQuickBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-task-quick]');
+    if (!btn) return;
+    const quick = btn.getAttribute('data-task-quick') || 'all';
+    state.taskFilters.status = 'active';
+    state.taskFilters._quick = quick === 'all' ? null : quick;
+    renderTasks();
+  });
   document.getElementById('taskViewToggle').addEventListener('click', onTaskViewToggle);
   document.getElementById('taskSelectAll').addEventListener('change', onTaskSelectAll);
   document.getElementById('bulkStatusSelect').addEventListener('change', onBulkStatus);
@@ -465,8 +473,16 @@ function bindEvents() {
   document.getElementById('btnDeleteFollowup').addEventListener('click', deleteFollowupFromModal);
   document.getElementById('btnAddCommLog').addEventListener('click', addCommLogFromModal);
   document.getElementById('followupSearch').addEventListener('input', debounce((e) => { state.followupFilters.search = e.target.value; renderFollowups(); }, 250));
-  document.getElementById('followupFilterStatus').addEventListener('change', (e) => { state.followupFilters.status = e.target.value; renderFollowups(); });
-  document.getElementById('followupFilterType').addEventListener('change', (e) => { state.followupFilters.type = e.target.value; renderFollowups(); });
+  document.getElementById('followupFilterStatus').addEventListener('change', (e) => { state.followupFilters.status = e.target.value; state.followupFilters.quick = 'all'; renderFollowups(); });
+  document.getElementById('followupFilterType').addEventListener('change', (e) => { state.followupFilters.type = e.target.value; state.followupFilters.quick = 'all'; renderFollowups(); });
+  document.getElementById('followupQuickBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-followup-quick]');
+    if (!btn) return;
+    state.followupFilters.status = 'active';
+    state.followupFilters.quick = btn.getAttribute('data-followup-quick') || 'all';
+    const st = document.getElementById('followupFilterStatus'); if (st) st.value = 'active';
+    renderFollowups();
+  });
 
   // Projects / Project Track
   document.getElementById('btnNewProject').addEventListener('click', () => openProjectModal());
@@ -536,8 +552,19 @@ function bindEvents() {
   document.getElementById('btnAddDocCheck').addEventListener('click', addDocCheckFromModal);
   document.getElementById('newDocCheckInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addDocCheckFromModal(); } });
   document.getElementById('documentSearch').addEventListener('input', debounce((e) => { state.documentFilters.search = e.target.value; renderDocuments(); }, 250));
-  document.getElementById('documentFilterStatus').addEventListener('change', (e) => { state.documentFilters.status = e.target.value; renderDocuments(); });
-  document.getElementById('documentFilterType').addEventListener('change', (e) => { state.documentFilters.type = e.target.value; renderDocuments(); });
+  document.getElementById('documentFilterStatus').addEventListener('change', (e) => { state.documentFilters.status = e.target.value; state.documentFilters.quick = 'all'; renderDocuments(); });
+  document.getElementById('documentFilterType').addEventListener('change', (e) => { state.documentFilters.type = e.target.value; state.documentFilters.quick = 'all'; renderDocuments(); });
+  document.getElementById('documentQuickBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-document-quick]');
+    if (!btn) return;
+    const quick = btn.getAttribute('data-document-quick') || 'all';
+    state.documentFilters.quick = quick;
+    state.documentFilters.status = 'all';
+    state.documentFilters.type = 'all';
+    const st = document.getElementById('documentFilterStatus'); if (st) st.value = 'all';
+    const ty = document.getElementById('documentFilterType'); if (ty) ty.value = 'all';
+    renderDocuments();
+  });
 
   // Students
   document.getElementById('btnNewStudent').addEventListener('click', () => openStudentModal());
@@ -547,6 +574,12 @@ function bindEvents() {
   document.getElementById('studentFilterCompany').addEventListener('change', (e) => { state.studentFilters.company = e.target.value; renderStudents(); });
   document.getElementById('studentFilterStage').addEventListener('change', (e) => { state.studentFilters.stage = e.target.value; renderStudents(); });
   document.getElementById('studentFilterStatus').addEventListener('change', (e) => { state.studentFilters.status = e.target.value; renderStudents(); });
+  document.getElementById('studentQuickBar')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-student-quick]');
+    if (!btn) return;
+    state.studentFilters.status = btn.getAttribute('data-student-quick') || 'all';
+    renderStudents();
+  });
 
   // Calendar
   document.getElementById('btnNewEvent').addEventListener('click', () => openEventModal());
@@ -2016,6 +2049,29 @@ function syncTaskFilterUI() {
   document.getElementById('taskFilterProject').value = state.taskFilters.project || 'all';
   document.getElementById('taskSort').value = state.taskFilters.sort || 'dueDate';
 }
+
+/* Shared quick-filter chip bar helper */
+function updateQuickChips(barId, attr, activeValue, counts) {
+  const bar = document.getElementById(barId);
+  if (!bar) return;
+  bar.querySelectorAll(`[data-${attr}]`).forEach((btn) => {
+    const on = btn.getAttribute(`data-${attr}`) === activeValue;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  if (counts) {
+    Object.keys(counts).forEach((key) => {
+      const el = bar.querySelector(`[data-${attr}-count="${key}"]`);
+      if (el) el.textContent = String(counts[key]);
+    });
+  }
+}
+
+function resetTaskFilters() {
+  state.taskFilters = { search: '', status: 'active', priority: 'all', category: 'all', project: 'all', sort: 'dueDate', _quick: null };
+  if (state.taskSelection && state.taskSelection.clear) state.taskSelection.clear();
+  renderTasks();
+}
 /* ------------------------------------------------------------------ */
 /* Tasks rendering                                                    */
 /* ------------------------------------------------------------------ */
@@ -2024,11 +2080,17 @@ function renderTasks() {
   renderBadges();
   const container = document.getElementById('taskList');
   let tasks = activeTasks();
+  const activeNow = tasks.filter(isTaskActive);
 
-  // quick filter from dashboard
+  // quick filter from dashboard or chip bar
   const quick = state.taskFilters._quick;
   if (quick === 'today') tasks = tasks.filter((t) => isTaskActive(t) && isToday(t.dueDate));
   else if (quick === 'overdue') tasks = tasks.filter((t) => isTaskActive(t) && t.dueDate && isOverdue(t.dueDate));
+  updateQuickChips('taskQuickBar', 'task-quick', state.taskFilters.status === 'active' ? (quick || 'all') : '', {
+    all: activeNow.length,
+    today: activeNow.filter((t) => isToday(t.dueDate)).length,
+    overdue: activeNow.filter((t) => t.dueDate && isOverdue(t.dueDate)).length,
+  });
 
   // search
   const q = (state.taskFilters.search || '').trim().toLowerCase();
@@ -2063,16 +2125,22 @@ function renderTasks() {
   // store last rendered ids for select all
   state._lastRenderedTaskIds = tasks.map((t) => t.id);
 
+  const hasFilter = !!(q || statusFilter !== 'active' || quick
+    || (state.taskFilters.priority && state.taskFilters.priority !== 'all')
+    || (state.taskFilters.category && state.taskFilters.category !== 'all')
+    || (state.taskFilters.project && state.taskFilters.project !== 'all'));
   if (!tasks.length) {
     container.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
-        <h3>${q || statusFilter !== 'active' ? 'Tidak ada tugas yang cocok' : 'Belum ada tugas'}</h3>
-        <p>${q || statusFilter !== 'active' ? 'Coba sesuaikan filter atau pencarian.' : 'Buat tugas untuk mulai melacak pekerjaan Anda.'}</p>
-        ${(q || statusFilter !== 'active') ? '' : '<button class="btn-primary" id="btnEmptyNewTask2">Buat tugas</button>'}
+        <h3>${hasFilter ? 'Tidak ada tugas yang cocok' : 'Belum ada tugas'}</h3>
+        <p>${hasFilter ? 'Coba sesuaikan filter atau pencarian.' : 'Buat tugas untuk mulai melacak pekerjaan Anda.'}</p>
+        ${hasFilter ? '<button class="btn-secondary" id="btnEmptyResetTask">Reset filter</button>' : '<button class="btn-primary" id="btnEmptyNewTask2">Buat tugas</button>'}
       </div>`;
     const btn = document.getElementById('btnEmptyNewTask2');
     if (btn) btn.addEventListener('click', () => openTaskModal());
+    const resetBtn = document.getElementById('btnEmptyResetTask');
+    if (resetBtn) resetBtn.addEventListener('click', resetTaskFilters);
   } else {
     container.innerHTML = tasks.map((t) => taskRowHTML(t)).join('');
   }
@@ -2678,16 +2746,25 @@ function renderFollowups() {
   else if (st && st !== 'all') list = list.filter((f) => f.status === st);
   if (state.followupFilters.type && state.followupFilters.type !== 'all') list = list.filter((f) => f.communicationType === state.followupFilters.type);
 
-  // summary
+  // summary counts (always over all pending follow-ups)
   const pending = state.followups.filter((f) => f.status !== 'Completed' && f.status !== 'Cancelled');
+  const isPending = (f) => f.status !== 'Completed' && f.status !== 'Cancelled';
   const dueToday = pending.filter((f) => f.nextFollowUpDate === today);
   const overdue = pending.filter((f) => f.nextFollowUpDate && isOverdue(f.nextFollowUpDate));
   const upcoming = pending.filter((f) => f.nextFollowUpDate && isWithinNextDays(f.nextFollowUpDate, 7) && !isOverdue(f.nextFollowUpDate));
   const waiting = pending.filter((f) => f.status === 'Waiting Response');
-  document.getElementById('fuDueToday').textContent = dueToday.length;
-  document.getElementById('fuOverdue').textContent = overdue.length;
-  document.getElementById('fuUpcoming').textContent = upcoming.length;
-  document.getElementById('fuWaiting').textContent = waiting.length;
+  const fuQuick = state.followupFilters.quick || 'all';
+  if (fuQuick === 'today') list = list.filter((f) => isPending(f) && f.nextFollowUpDate === today);
+  else if (fuQuick === 'overdue') list = list.filter((f) => isPending(f) && f.nextFollowUpDate && isOverdue(f.nextFollowUpDate));
+  else if (fuQuick === 'upcoming') list = list.filter((f) => isPending(f) && f.nextFollowUpDate && isWithinNextDays(f.nextFollowUpDate, 7) && !isOverdue(f.nextFollowUpDate));
+  else if (fuQuick === 'waiting') list = list.filter((f) => f.status === 'Waiting Response');
+  updateQuickChips('followupQuickBar', 'followup-quick', st === 'active' ? fuQuick : '', {
+    all: pending.length,
+    today: dueToday.length,
+    overdue: overdue.length,
+    upcoming: upcoming.length,
+    waiting: waiting.length,
+  });
 
   list.sort((a, b) => {
     const ad = a.nextFollowUpDate || '9999-12-31';
@@ -2696,13 +2773,20 @@ function renderFollowups() {
     return (b.createdAt || '').localeCompare(a.createdAt || '');
   });
 
+  const fuType = state.followupFilters.type || 'all';
+  const hasFilter = !!(q || st !== 'active' || fuType !== 'all' || fuQuick !== 'all');
   if (!list.length) {
     container.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M17 2v6l-5 4 5 4v6"/><path d="M7 22v-6l5-4-5-4V2"/></svg></div>
-        <h3>${q || st !== 'active' ? 'Tidak ada follow-up yang cocok' : 'Belum ada follow-up'}</h3>
-        <p>${q || st !== 'active' ? 'Coba sesuaikan filter atau pencarian.' : 'Catat percakapan dengan perusahaan dan mitra agar tidak terlupakan.'}</p>
+        <h3>${hasFilter ? 'Tidak ada follow-up yang cocok' : 'Belum ada follow-up'}</h3>
+        <p>${hasFilter ? 'Coba sesuaikan filter atau pencarian.' : 'Catat percakapan dengan perusahaan dan mitra agar tidak terlupakan.'}</p>
+        ${hasFilter ? '<button class="btn-secondary" id="btnResetFollowupFilters">Reset filter</button>' : '<button class="btn-primary" id="btnEmptyNewFollowup">Tambah follow-up</button>'}
       </div>`;
+    const resetBtn = document.getElementById('btnResetFollowupFilters');
+    if (resetBtn) resetBtn.addEventListener('click', resetFollowupFilters);
+    const newBtn = document.getElementById('btnEmptyNewFollowup');
+    if (newBtn) newBtn.addEventListener('click', () => openFollowupModal());
     return;
   }
 
@@ -2710,7 +2794,7 @@ function renderFollowups() {
     const overdueFlag = f.nextFollowUpDate && isOverdue(f.nextFollowUpDate) && f.status !== 'Completed' && f.status !== 'Cancelled';
     const commCount = state.communications.filter((c) => c.followupId === f.id).length;
     return `
-      <div class="followup-item">
+      <div class="followup-item ${overdueFlag ? 'overdue' : ''}">
         <div>
           <div class="followup-title" data-open-followup="${f.id}">${escapeHTML(f.title || t('(Untitled follow-up)'))}</div>
           <div class="followup-meta">
@@ -2744,6 +2828,17 @@ function renderFollowups() {
         </div>
       </div>`;
   }).join('');
+}
+
+function resetFollowupFilters() {
+  state.followupFilters = { search: '', status: 'active', type: 'all', quick: 'all' };
+  const s = document.getElementById('followupSearch');
+  if (s) s.value = '';
+  const st = document.getElementById('followupFilterStatus');
+  if (st) st.value = 'active';
+  const ty = document.getElementById('followupFilterType');
+  if (ty) ty.value = 'all';
+  renderFollowups();
 }
 
 function resetFollowupModal() {
@@ -5241,8 +5336,26 @@ function openProjectDetail(id) {
 /* ------------------------------------------------------------------ */
 /* Documents                                                          */
 /* ------------------------------------------------------------------ */
+function isDocumentDone(d) { return d.status === 'Completed' || d.status === 'Received'; }
+function isDocumentOverdue(d) { return !!d.dueDate && isOverdue(d.dueDate) && !isDocumentDone(d); }
+
+function resetDocumentFilters() {
+  state.documentFilters = { search: '', status: 'all', type: 'all', quick: 'all' };
+  const s = document.getElementById('documentSearch'); if (s) s.value = '';
+  const st = document.getElementById('documentFilterStatus'); if (st) st.value = 'all';
+  const ty = document.getElementById('documentFilterType'); if (ty) ty.value = 'all';
+  renderDocuments();
+}
+
 function renderDocuments() {
   const tbody = document.getElementById('documentTableBody');
+  const quick = state.documentFilters.quick || 'all';
+  updateQuickChips('documentQuickBar', 'document-quick', (state.documentFilters.status === 'all' && state.documentFilters.type === 'all') ? quick : '', {
+    all: state.documents.length,
+    open: state.documents.filter((d) => !isDocumentDone(d)).length,
+    overdue: state.documents.filter(isDocumentOverdue).length,
+    done: state.documents.filter(isDocumentDone).length,
+  });
   let list = [...state.documents];
   const q = (state.documentFilters.search || '').trim().toLowerCase();
   if (q) {
@@ -5254,10 +5367,19 @@ function renderDocuments() {
   }
   if (state.documentFilters.status !== 'all') list = list.filter((d) => d.status === state.documentFilters.status);
   if (state.documentFilters.type !== 'all') list = list.filter((d) => d.documentType === state.documentFilters.type);
+  if (quick === 'overdue') list = list.filter(isDocumentOverdue);
+  else if (quick === 'done') list = list.filter(isDocumentDone);
+  else if (quick === 'open') list = list.filter((d) => !isDocumentDone(d));
   list.sort((a, b) => (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31'));
 
+  const hasFilter = !!(q || state.documentFilters.status !== 'all' || state.documentFilters.type !== 'all' || quick !== 'all');
+  tbody.closest('.table-wrap')?.classList.toggle('is-empty', !list.length);
   if (!list.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></div><h3>Belum ada dokumen</h3><p>Lacak permintaan dan status dokumen di sini.</p></div></td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg></div><h3>${hasFilter ? 'Tidak ada dokumen yang cocok' : 'Belum ada dokumen'}</h3><p>${hasFilter ? 'Coba sesuaikan filter atau pencarian.' : 'Lacak permintaan dan status dokumen di sini.'}</p>${hasFilter ? '<button class="btn-secondary" id="btnResetDocumentFilters">Reset filter</button>' : '<button class="btn-primary" id="btnEmptyNewDocument">Tambah dokumen</button>'}</div></td></tr>`;
+    const resetBtn = document.getElementById('btnResetDocumentFilters');
+    if (resetBtn) resetBtn.addEventListener('click', resetDocumentFilters);
+    const newBtn = document.getElementById('btnEmptyNewDocument');
+    if (newBtn) newBtn.addEventListener('click', () => openDocumentModal());
     return;
   }
   tbody.innerHTML = list.map((d) => {
@@ -5452,14 +5574,27 @@ async function deleteDocumentFromModal() {
 /* ------------------------------------------------------------------ */
 /* Students                                                           */
 /* ------------------------------------------------------------------ */
+function resetStudentFilters() {
+  state.studentFilters = { search: '', company: 'all', stage: 'all', status: 'all' };
+  const s = document.getElementById('studentSearch'); if (s) s.value = '';
+  renderStudents();
+}
+
 function renderStudents() {
   const tbody = document.getElementById('studentTableBody');
+  const studentStatus = state.studentFilters.status || 'all';
+  updateQuickChips('studentQuickBar', 'student-quick', studentStatus, {
+    all: state.students.length,
+    Active: state.students.filter((s) => (s.status || 'Active') === 'Active').length,
+    'On Hold': state.students.filter((s) => s.status === 'On Hold').length,
+    Completed: state.students.filter((s) => s.status === 'Completed').length,
+  });
   let list = [...state.students];
   const q = (state.studentFilters.search || '').trim().toLowerCase();
   if (q) list = list.filter((s) => [s.name, s.internalCode, s.companyName, s.jobCategory, s.programType, s.currentStage, s.status].filter(Boolean).join(' ').toLowerCase().includes(q));
   if (state.studentFilters.company !== 'all') list = list.filter((s) => (s.companyName || '') === state.studentFilters.company);
   if (state.studentFilters.stage !== 'all') list = list.filter((s) => s.currentStage === state.studentFilters.stage);
-  if (state.studentFilters.status !== 'all') list = list.filter((s) => s.status === state.studentFilters.status);
+  if (state.studentFilters.status !== 'all') list = list.filter((s) => (s.status || 'Active') === state.studentFilters.status);
   list.sort((a,b) => (a.name||'').localeCompare(b.name||'', undefined, {sensitivity:'base'}));
 
   // refresh company filter options dynamically
@@ -5469,8 +5604,14 @@ function renderStudents() {
   document.getElementById('studentFilterStage').value = state.studentFilters.stage || 'all';
   document.getElementById('studentFilterStatus').value = state.studentFilters.status || 'all';
 
+  const hasFilter = !!(q || state.studentFilters.company !== 'all' || state.studentFilters.stage !== 'all' || state.studentFilters.status !== 'all');
+  tbody.closest('.table-wrap')?.classList.toggle('is-empty', !list.length);
   if (!list.length) {
-    tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m2 9 10-5 10 5-10 5L2 9Z"/><path d="M6 11.5V16c3 2 9 2 12 0v-4.5M22 9v6"/></svg></div><h3>Belum ada siswa</h3><p>Tambahkan siswa untuk melacak prosesnya.</p></div></td></tr>`;
+    tbody.innerHTML = `<tr class="empty-row"><td colspan="7"><div class="empty-state small"><div class="empty-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m2 9 10-5 10 5-10 5L2 9Z"/><path d="M6 11.5V16c3 2 9 2 12 0v-4.5M22 9v6"/></svg></div><h3>${hasFilter ? 'Tidak ada siswa yang cocok' : 'Belum ada siswa'}</h3><p>${hasFilter ? 'Coba sesuaikan filter atau pencarian.' : 'Tambahkan siswa untuk melacak prosesnya.'}</p>${hasFilter ? '<button class="btn-secondary" id="btnResetStudentFilters">Reset filter</button>' : '<button class="btn-primary" id="btnEmptyNewStudent">Tambah siswa</button>'}</div></td></tr>`;
+    const resetBtn = document.getElementById('btnResetStudentFilters');
+    if (resetBtn) resetBtn.addEventListener('click', resetStudentFilters);
+    const newBtn = document.getElementById('btnEmptyNewStudent');
+    if (newBtn) newBtn.addEventListener('click', () => openStudentModal());
     return;
   }
   tbody.innerHTML = list.map((s) => {
@@ -8671,6 +8812,13 @@ const I18N = {
     'Home': 'Beranda',
     'Tasks': 'Tugas',
     'Active tasks': 'Tugas aktif',
+    'All': 'Semua',
+    'All tasks': 'Semua tugas',
+    'Quick filter tasks': 'Filter cepat tugas',
+    'Quick filter follow-ups': 'Filter cepat tindak lanjut',
+    'Quick filter documents': 'Filter cepat dokumen',
+    'Quick filter students': 'Filter cepat siswa',
+    'Not completed': 'Belum selesai',
     'Due today': 'Jatuh tempo hari ini',
     'Overdue': 'Terlambat',
     'Pending follow-ups': 'Tindak lanjut tertunda',
