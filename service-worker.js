@@ -1,5 +1,5 @@
 ﻿/* WorkTrack Service Worker */
-const CACHE_NAME = 'worktrack-shell-v17';
+const CACHE_NAME = 'worktrack-shell-v20';
 const APP_SHELL = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './js/app.js',
   './js/db.js',
   './js/utils.js',
+  './js/datepicker.js',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

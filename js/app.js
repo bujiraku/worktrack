@@ -13,6 +13,9 @@ import {
   getWeekDates, escapeHTML, truncate, debounce, isValidUrl, csvEscape,
   downloadBlob, timeAgo, toLocalInputValue, fromLocalInputValue
 } from './utils.js';
+import {
+  initDatePickers, closeDatePicker, setDatePickerConfig
+} from './datepicker.js';
 
 /* ------------------------------------------------------------------ */
 /* Constants & State                                                  */
@@ -190,6 +193,8 @@ async function init() {
     const migrated = await migrateProjectTrackData();
     if (migrated) await loadAll();
     loadProjectFilterPrefs();
+    setDatePickerConfig({ lang: currentLang(), dateFormat: state.settings.dateFormat || 'DD MMM YYYY' });
+    initDatePickers(document);
     bindEvents();
     applyTheme();
     applySettingsToUI();
@@ -787,6 +792,7 @@ const PAGE_TITLES = {
 
 function navigate(page) {
   if (!PAGE_TITLES[page]) page = 'dashboard';
+  closeDatePicker({ restoreFocus: false });
   state.page = page;
   document.querySelectorAll('.page').forEach((p) => p.classList.toggle('active', p.id === `page-${page}`));
   const navPage = (page === 'inbox' || page === 'recurring') ? 'tasks' : page;
@@ -873,12 +879,13 @@ function isStackableModal(id) { return id === 'confirmModal' || id === 'inputMod
 function getFocusableIn(container) {
   if (!container) return [];
   const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-  return [...container.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0);
+  return [...container.querySelectorAll(selector)].filter((el) => el.getClientRects().length > 0 && el.tabIndex >= 0);
 }
 
 function openModal(id) {
   const el = document.getElementById(id);
   if (!el) return;
+  closeDatePicker({ restoreFocus: false });
   // Close other modals, except when stacking confirm/input above the current modal.
   const stackable = isStackableModal(id);
   document.querySelectorAll('.modal-overlay.show').forEach((m) => {
@@ -914,6 +921,7 @@ function openModal(id) {
 function closeModal(id) {
   const el = document.getElementById(id);
   if (!el) return;
+  closeDatePicker({ restoreFocus: false });
   const wasOpen = el.classList.contains('show');
   el.classList.remove('show');
   if (!document.querySelectorAll('.modal-overlay.show').length) document.body.style.overflow = '';
@@ -4196,7 +4204,7 @@ function renderProjectStepHTML(p, step, applicable, simWarn) {
       ${warning}
     </div>
     <div class="pt-step-controls">
-      ${step.extraType === 'wawancara' ? '' : `<div class="pt-field"><label>Tanggal aktual</label><input type="date" class="input pt-input" data-pt-date="${escapeAttr(step.id)}" value="${escapeAttr(step.date || '')}"></div>`}
+      ${step.extraType === 'wawancara' ? '' : `<div class="pt-field"><label>Tanggal aktual</label><input type="date" class="input pt-input" data-pt-date="${escapeAttr(step.id)}" data-dt-quick="past" value="${escapeAttr(step.date || '')}"></div>`}
       ${extra}
     </div>
     ${candidates}
@@ -5700,9 +5708,9 @@ function shiftCalendar(dir) {
 function getCalendarItems(year = state.calendar.year) {
   const items = [];
   const isId = currentLang() === 'id';
-  for (const t of activeTasks()) {
-    if (t.dueDate) items.push({ type: 'task', date: t.dueDate, title: t.title, id: t.id, status: t.status, meta: t.status });
-    if (t.startDate && t.startDate !== t.dueDate) items.push({ type: 'task', date: t.startDate, title: `${isId ? 'Mulai' : 'Start'}: ${t.title}`, id: t.id, status: t.status, meta: t('Start date') });
+  for (const task of activeTasks()) {
+    if (task.dueDate) items.push({ type: 'task', date: task.dueDate, title: task.title, id: task.id, status: task.status, meta: task.status });
+    if (task.startDate && task.startDate !== task.dueDate) items.push({ type: 'task', date: task.startDate, title: `${isId ? 'Mulai' : 'Start'}: ${task.title}`, id: task.id, status: task.status, meta: t('Start date') });
   }
   for (const f of state.followups) {
     if (f.nextFollowUpDate && f.status !== 'Completed' && f.status !== 'Cancelled') {
@@ -9164,6 +9172,7 @@ function applyLanguage() {
   if (pageTitle) pageTitle.textContent = title;
   if (pageBreadcrumb) pageBreadcrumb.textContent = page === 'dashboard' ? t('Workspace') : `${t('Workspace')} / ${title}`;
   translateStaticDom();
+  setDatePickerConfig({ lang: currentLang(), dateFormat: state.settings.dateFormat || 'DD MMM YYYY' });
 }
 
 /* ------------------------------------------------------------------ */

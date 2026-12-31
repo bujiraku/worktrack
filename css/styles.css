@@ -1953,6 +1953,345 @@ body.dark .cf-req-badge { background:#3a2618; color:#fdba74; border-color:#7c2d1
   .pt-row.pt-row-stale { box-shadow: inset 3px 0 0 #94a3b8, var(--shadow); }
 }
 
+/* Custom date, datetime & time picker */
+.dt-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+.dt-field > .dt-native { display: none !important; }
+.dt-field > .dt-input {
+  width: 100% !important;
+  min-width: 0;
+  padding-right: 36px;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.dt-field.has-value > .dt-input { padding-right: 64px; }
+.dt-field.dt-time > .dt-input { padding-right: 12px; }
+.dt-field.dt-time.has-value > .dt-input { padding-right: 34px; }
+.dt-trigger, .dt-clear {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+  z-index: 1;
+}
+.dt-trigger { right: 4px; }
+.dt-clear { right: 32px; }
+.dt-field.dt-time .dt-clear { right: 4px; }
+.dt-trigger:hover:not(:disabled), .dt-clear:hover:not(:disabled) { background: var(--bg-muted); color: var(--text); }
+.dt-trigger:focus-visible, .dt-clear:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.dt-field.dt-compact > .dt-input { padding-right: 30px; }
+.dt-field.dt-compact.has-value > .dt-input { padding-right: 52px; }
+.dt-field.dt-compact .dt-trigger, .dt-field.dt-compact .dt-clear { width: 24px; height: 24px; border-radius: 6px; }
+.dt-field.dt-compact .dt-trigger { right: 3px; }
+.dt-field.dt-compact .dt-clear { right: 27px; }
+.dt-field.dt-time.dt-compact > .dt-input { padding-right: 10px; }
+.dt-field.dt-time.dt-compact.has-value > .dt-input { padding-right: 30px; }
+.dt-field.dt-time.dt-compact .dt-clear { right: 3px; }
+.dt-field.is-disabled > .dt-input { background: var(--bg-muted); opacity: 0.6; cursor: not-allowed; }
+.dt-field.is-disabled .dt-trigger { opacity: 0.4; cursor: not-allowed; }
+.dt-field > .dt-input.dt-invalid { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+.dt-error {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 6;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  pointer-events: none;
+}
+body.dark .dt-error { border-color: #7f1d1d; background: #2a1515; color: #fca5a5; }
+.dt-field.dt-subtask { flex: 0 0 146px !important; width: 146px; }
+.dt-field.dt-subtask > .dt-input {
+  width: 100% !important;
+  flex: 1 1 auto !important;
+  height: 34px;
+  padding-left: 8px;
+  padding-right: 48px;
+  font-size: 0.78rem;
+}
+.dt-field.dt-subtask:not(.has-value) > .dt-input { padding-right: 27px; }
+.dt-field.dt-subtask .dt-trigger, .dt-field.dt-subtask .dt-clear { width: 23px; height: 23px; }
+.dt-field.dt-subtask .dt-trigger { right: 2px; }
+.dt-field.dt-subtask .dt-clear { right: 24px; }
+.subtask-item > .dt-field.dt-subtask { flex: 0 0 132px !important; width: 132px; }
+.subtask-item .dt-field.dt-subtask > .dt-input { height: 30px; font-size: 0.72rem; }
+.pt-step-controls .dt-field,
+.pt-interview-fields .dt-field { width: 142px; }
+.pt-interview-time-field .dt-field { width: 118px; }
+.pt-step-controls .pt-field .dt-field > .dt-input,
+.pt-interview-fields .dt-field > .dt-input { width: 100% !important; }
+
+/* Picker panel */
+.dt-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 250;
+  background: rgba(15, 23, 42, 0.42);
+}
+.dt-panel {
+  position: fixed;
+  z-index: 260;
+  width: 348px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.08);
+  font-size: 0.84rem;
+  outline: none;
+}
+body.dark .dt-panel { box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3); }
+.dt-panel.dt-popover { animation: dtPopIn 140ms ease-out; }
+.dt-panel.dt-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto !important;
+  width: 100% !important;
+  max-width: none;
+  max-height: min(88dvh, 680px);
+  padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  animation: dtSheetUp 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dt-panel.dt-sheet::before {
+  content: '';
+  display: block;
+  width: 38px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: 999px;
+  background: var(--border);
+}
+@keyframes dtPopIn { from { opacity: 0; transform: translateY(-4px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes dtSheetUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+.dt-head {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.dt-nav {
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.dt-nav:hover { background: var(--bg-muted); color: var(--text); }
+.dt-title {
+  height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+}
+.dt-title:hover { background: var(--bg-muted); }
+.dt-title-static { display: inline-flex; align-items: center; justify-content: center; cursor: default; }
+.dt-title-static:hover { background: transparent; }
+.dt-nav:focus-visible, .dt-title:focus-visible, .dt-day:focus-visible, .dt-chip:focus-visible,
+.dt-month-btn:focus-visible, .dt-year-btn:focus-visible, .dt-now-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.dt-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 2px; }
+.dt-weekdays span {
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dt-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.dt-day {
+  position: relative;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+}
+.dt-day:hover:not(:disabled) { background: var(--bg-muted); }
+.dt-day.is-outside { color: var(--text-faint); }
+.dt-day.is-today { box-shadow: inset 0 0 0 1.5px var(--primary); color: var(--primary); font-weight: 700; }
+.dt-day.is-selected, .dt-day.is-selected:hover {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.35);
+  font-weight: 700;
+}
+.dt-day:disabled { opacity: 0.32; cursor: not-allowed; }
+.dt-day.is-selected:disabled { opacity: 0.55; }
+.dt-month-grid, .dt-year-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 0 2px; }
+.dt-month-btn, .dt-year-btn {
+  height: 42px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), box-shadow var(--transition);
+}
+.dt-month-btn:hover, .dt-year-btn:hover { background: var(--bg-muted); }
+.dt-month-btn.is-selected, .dt-year-btn.is-selected { background: var(--primary); color: #fff; }
+.dt-month-btn.is-current:not(.is-selected), .dt-year-btn.is-current:not(.is-selected) {
+  box-shadow: inset 0 0 0 1.5px var(--primary);
+  color: var(--primary);
+}
+.dt-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dt-chip {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition), border-color var(--transition);
+}
+.dt-chip:hover:not(:disabled) { border-color: var(--primary-border); background: var(--primary-soft); color: var(--primary); }
+.dt-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.dt-time-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+.dt-time-row label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dt-time-input {
+  width: 86px !important;
+  height: 34px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+.dt-time-input.dt-invalid { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+.dt-now-btn {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dt-now-btn:hover { color: var(--primary); border-color: var(--primary-border); background: var(--primary-soft); }
+.dt-time-error { flex: 1 1 100%; color: var(--danger); font-size: 0.72rem; font-weight: 500; }
+.dt-time-error:empty { display: none; }
+.dt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+.dt-footer-right { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.dt-footer .btn-sm { height: 32px; padding: 0 12px; font-size: 0.78rem; }
+.dt-clear-btn:disabled { opacity: 0.4; cursor: default; }
+.dt-foot-hint { margin-left: auto; font-size: 0.7rem; color: var(--text-faint); text-align: right; }
+.dt-panel.dt-sheet .dt-head { grid-template-columns: 40px minmax(0, 1fr) 40px; }
+.dt-panel.dt-sheet .dt-nav { width: 40px; height: 40px; }
+.dt-panel.dt-sheet .dt-title { height: 40px; font-size: 0.95rem; }
+.dt-panel.dt-sheet .dt-day { height: 44px; font-size: 0.9rem; }
+.dt-panel.dt-sheet .dt-chip { height: 40px; padding: 0 14px; font-size: 0.8rem; }
+.dt-panel.dt-sheet .dt-month-btn, .dt-panel.dt-sheet .dt-year-btn { height: 48px; }
+.dt-panel.dt-sheet .dt-time-input, .dt-panel.dt-sheet .dt-now-btn { height: 40px; }
+.dt-panel.dt-sheet .dt-footer .btn-sm { height: 40px; padding: 0 16px; }
+.dt-panel.dt-sheet .dt-foot-hint { display: none; }
+
+@media (max-width: 720px) {
+  body.dt-open { overflow: hidden; }
+  .pt-step-controls .dt-field,
+  .pt-interview-fields .dt-field,
+  .pt-interview-time-field .dt-field { width: 100%; }
+  .subtask-add-row > .dt-field.dt-subtask { flex: 1 1 100% !important; width: 100%; }
+  .subtask-item > .dt-field.dt-subtask { flex: 0 0 116px !important; width: 116px; }
+  .dt-field.dt-subtask > .dt-input { padding-right: 42px; }
+  .dt-field.dt-subtask:not(.has-value) > .dt-input { padding-right: 26px; }
+  .dt-field.dt-subtask .dt-clear { right: 21px; }
+  .dt-field.dt-subtask .dt-trigger, .dt-field.dt-subtask .dt-clear { width: 21px; height: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-panel.dt-popover, .dt-panel.dt-sheet { animation: none; }
+  .dt-day, .dt-chip, .dt-month-btn, .dt-year-btn, .dt-nav, .dt-trigger, .dt-clear { transition: none; }
+}
+
 /* Print */
 [hidden] { display: none !important; }
 @media print {
