@@ -1361,12 +1361,22 @@ function renderDashAgenda() {
   const items = getAgendaItems(7);
   const countEl = document.getElementById('dashAgendaCount');
   if (countEl) countEl.textContent = String(items.length);
+  const lang = currentLang();
+  const agendaLimit = 5;
+  const footerText = document.getElementById('dashAgendaFooterText');
+  if (footerText) {
+    const remaining = Math.max(0, items.length - agendaLimit);
+    footerText.textContent = lang === 'id'
+      ? (remaining ? `Lihat ${remaining} agenda lainnya di Kalender` : 'Buka kalender lengkap')
+      : (remaining ? `View ${remaining} more agenda items in Calendar` : 'Open full calendar');
+  }
   if (!items.length) {
     el.innerHTML = '<div class="empty-state small"><p>Tidak ada agenda dalam 7 hari ke depan.</p></div>';
     return;
   }
   const today = todayISO();
-  el.innerHTML = `<div class="dash-list">${items.slice(0, 12).map((it) => {
+  const visible = items.slice(0, agendaLimit);
+  el.innerHTML = `<div class="dash-list">${visible.map((it) => {
     const dueRef = it.endDate || it.date;
     const overdue = it.date && isOverdue(dueRef);
     const isTodayItem = it.date === today;
@@ -1382,7 +1392,7 @@ function renderDashAgenda() {
           <span class="dash-agenda-date ${tone}">${escapeHTML(agendaDateLabel(it.date, { endDate: it.endDate || '' }))}</span>
         </div>
       </div>`;
-  }).join('')}</div>${items.length > 12 ? `<div class="pt-action-more">+${items.length - 12} agenda lain — lihat di Kalender.</div>` : ''}`;
+  }).join('')}</div>`;
 }
 
 function renderDashboard() {
@@ -1419,7 +1429,7 @@ function renderDashboard() {
   renderDashTaskList('dashWaitingList', sortTasksForDashboard(waiting).slice(0, 8), t('Nothing is waiting on others'));
   renderDashFollowups(dueFollowups);
   renderDashActivity();
-  renderProjectActionList('dashProjectActionsList', { limit: 8 });
+  renderProjectActionList('dashProjectActionsList', { limit: 3 });
   renderBadges();
 }
 
@@ -3977,39 +3987,52 @@ function getProjectActionItems() {
   return items;
 }
 
-function renderProjectActionList(containerId, { limit = 8 } = {}) {
+function renderProjectActionList(containerId, { limit = 3 } = {}) {
   const el = document.getElementById(containerId);
   if (!el) return;
   const items = getProjectActionItems();
-  const countEl = document.getElementById(containerId === 'dashProjectActionsList' ? 'dashProjectActionsCount' : 'projectActionCount');
+  const isDash = containerId === 'dashProjectActionsList';
+  const countEl = document.getElementById(isDash ? 'dashProjectActionsCount' : 'projectActionCount');
   if (countEl) countEl.textContent = String(items.length);
+  const footer = isDash ? document.getElementById('dashProjectActionsFooter') : null;
+  const footerText = isDash ? document.getElementById('dashProjectActionsFooterText') : null;
+  if (footer) footer.hidden = !items.length;
+  if (footerText && items.length) {
+    const remaining = Math.max(0, items.length - limit);
+    const lang = currentLang();
+    footerText.textContent = lang === 'id'
+      ? (remaining ? `Lihat ${remaining} project lainnya di Project Track` : 'Buka Project Track')
+      : (remaining ? `View ${remaining} more projects in Project Track` : 'Open Project Track');
+  }
   if (!items.length) {
     el.innerHTML = '<div class="empty-state small"><p>Belum ada project aktif yang perlu dicek. Tambahkan project baru untuk mulai melacak alur.</p></div>';
     return;
   }
   const visible = items.slice(0, limit);
-  el.innerHTML = `<div class="pt-action-list">${visible.map(({ project: p, info }) => {
+  const nextLabel = currentLang() === 'id' ? 'Langkah berikutnya:' : 'Next step:';
+  el.innerHTML = `<div class="pt-action-list pt-action-list-compact">${visible.map(({ project: p, info }) => {
     const stale = info.staleDays > 7 ? `Belum update ${info.staleDays} hari` : '';
     const pct = Math.max(0, Math.min(100, info.pct));
     const deadlineChip = deadlineCardChip(p);
-    const stagePcts = getStagePctSummary(info);
     return `
       <div class="pt-action-item" data-open-project="${p.id}" role="button" tabindex="0">
         <div class="pt-action-main">
           <div class="pt-action-title-row">
             <span class="pt-action-title">${escapeHTML(p.name)}</span>
             ${recruitmentTypePill(p)}
-            ${p.toDate ? `<span class="pt-action-date">TO ${escapeHTML(fmtDate(p.toDate))}</span>` : ''}
             ${deadlineChip}
             ${stale ? `<span class="pt-stale">${escapeHTML(stale)}</span>` : ''}
           </div>
-          <div class="pt-action-meta">${info.pct}% · ${escapeHTML(info.statusText)}${p.companyName ? ` · ${escapeHTML(p.companyName)}` : ''}${stagePcts ? ` · ${escapeHTML(stagePcts)}` : ''}</div>
-          <div class="progress-bar pt-action-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
-          <div class="pt-action-hint">Langkah berikutnya: ${escapeHTML(info.hint)}</div>
+          <div class="pt-action-hint"><strong>${nextLabel}</strong> ${escapeHTML(info.hint)}</div>
+          <div class="pt-action-progress">
+            <div class="progress-bar pt-action-bar"><div class="progress-bar-fill ${info.pct >= 100 && info.total > 0 ? 'green' : ''}" style="width:${pct}%"></div></div>
+            <span class="pt-action-pct">${info.pct}%</span>
+            <span class="pt-action-state">${escapeHTML(info.statusText)}</span>
+          </div>
         </div>
         <span class="pt-action-arrow" aria-hidden="true">›</span>
       </div>`;
-  }).join('')}</div>${items.length > limit ? `<div class="pt-action-more">+${items.length - limit} project lain — lihat semua di daftar project.</div>` : ''}`;
+  }).join('')}</div>`;
 }
 
 function buildProjectTitle({ kumiai, companyName, toDate }) {

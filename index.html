@@ -181,11 +181,16 @@
               </div>
               <div class="panel-header-actions">
                 <span class="pill pill-amber" id="dashAgendaCount">0</span>
-                <button class="btn-ghost btn-sm" data-goto="calendar">Kalender</button>
               </div>
             </div>
             <div class="panel-body" id="dashAgendaList">
               <div class="empty-state small"><p>Tidak ada agenda dalam 7 hari ke depan.</p></div>
+            </div>
+            <div class="panel-footer dash-panel-footer">
+              <button type="button" class="dash-footer-link" data-goto="calendar">
+                <span id="dashAgendaFooterText">Buka kalender lengkap</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
             </div>
           </div>
 
@@ -197,11 +202,16 @@
               </div>
               <div class="pt-dash-panel-actions">
                 <span class="pill pill-amber" id="dashProjectActionsCount">0</span>
-                <button class="btn-ghost btn-sm" data-goto="projects">Lihat semua di Project Track</button>
               </div>
             </div>
             <div class="panel-body" id="dashProjectActionsList">
               <div class="empty-state small"><p>Belum ada project aktif yang perlu dicek.</p></div>
+            </div>
+            <div class="panel-footer dash-panel-footer" id="dashProjectActionsFooter" hidden>
+              <button type="button" class="dash-footer-link" data-goto="projects">
+                <span id="dashProjectActionsFooterText">Buka Project Track</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
             </div>
           </div>
           </div>
